@@ -15,8 +15,11 @@ import { useEffect, useRef, useState } from "react";
 // Pictures are mirrored, so moving your right hand moves things to the right.
 // Any camera the browser sees works, including an Intel RealSense (its RGB camera shows up as a webcam).
 
-const WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm";
-const MODEL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+// Both served from this site (public/mediapipe), so hand tracking works without the internet.
+// The wasm files are copied from node_modules/@mediapipe/tasks-vision/wasm (keep the same version as package.json);
+// the model is Google's hand_landmarker.task (float16, v1).
+const WASM = "/mediapipe";
+const MODEL = "/mediapipe/hand_landmarker.task";
 const IDLE_MS = 2000; // no hands this long → close the layers
 const FOLLOW = 0.25; // how fast spread follows the hands (0–1 per frame); lower = smoother, slower
 const CLOSE = 0.04; // how fast the layers close when nobody is there
