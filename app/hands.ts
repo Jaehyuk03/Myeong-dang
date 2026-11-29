@@ -15,11 +15,32 @@ import { useEffect, useRef, useState } from "react";
 // Pictures are mirrored, so moving your right hand moves things to the right.
 // Any camera the browser sees works, including an Intel RealSense (its RGB camera shows up as a webcam).
 
-// Both served from this site (public/mediapipe), so hand tracking works without the internet.
-// The wasm files are copied from node_modules/@mediapipe/tasks-vision/wasm (keep the same version as package.json);
-// the model is Google's hand_landmarker.task (float16, v1).
-const WASM = "/mediapipe";
-const MODEL = "/mediapipe/hand_landmarker.task";
+// The hand model and its wasm engine, first from this site (public/mediapipe, works without the internet),
+// and if that fails, from the internet. The wasm files are copied from node_modules/@mediapipe/tasks-vision/wasm
+// (keep the same version as package.json); the model is Google's hand_landmarker.task (float16, v1).
+const SOURCES = [
+  { wasm: "/mediapipe", model: "/mediapipe/hand_landmarker.task" },
+  {
+    wasm: "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm",
+    model: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+  },
+];
+
+async function loadLandmarker() {
+  for (const [k, source] of SOURCES.entries()) {
+    try {
+      const files = await FilesetResolver.forVisionTasks(source.wasm);
+      return await HandLandmarker.createFromOptions(files, {
+        baseOptions: { modelAssetPath: source.model, delegate: "GPU" },
+        runningMode: "VIDEO",
+        numHands: 2,
+      });
+    } catch (e) {
+      if (k === SOURCES.length - 1) throw e;
+    }
+  }
+  throw new Error("no hand model");
+}
 const IDLE_MS = 2000; // no hands this long → close the layers
 const FOLLOW = 0.25; // how fast spread follows the hands (0–1 per frame); lower = smoother, slower
 const CLOSE = 0.04; // how fast the layers close when nobody is there
@@ -106,12 +127,7 @@ export function useHands(enabled: boolean, actions: HandActions, cameraId = "") 
       if (stopped || !v) return;
       v.srcObject = stream;
       await v.play();
-      const files = await FilesetResolver.forVisionTasks(WASM);
-      landmarker = await HandLandmarker.createFromOptions(files, {
-        baseOptions: { modelAssetPath: MODEL, delegate: "GPU" },
-        runningMode: "VIDEO",
-        numHands: 2,
-      });
+      landmarker = await loadLandmarker();
       if (stopped) return;
       setStatus("running");
 
