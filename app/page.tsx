@@ -524,7 +524,7 @@ export default function MyeongdangMap() {
             {handsOn && (
               <>
                 <p className={styles.small}>
-                  {HAND_STATUS[hands.status]} 두 손을 펴서 모았다 벌리면 벌리기, 두 손을 함께 올리면 옆에서, 내리면 위에서 보고, 핸들처럼 돌리면 조금 회전해요. 두 손으로 집고 벌리면 확대예요. 한 손을 펴면 커서가 생기고, 집으면 그 동이 골라져요. 벌리기가 맞지 않으면 손을 그 자리에 두고 아래 버튼을 누르세요.
+                  {HAND_STATUS[hands.status]} 두 손을 펴서 모았다 벌리면 벌리기예요. 두 주먹을 쥐고 함께 올리면 옆에서, 내리면 위에서 보고, 핸들처럼 돌리면 조금 회전해요. 두 손으로 집고 벌리면 확대예요. 한 손을 펴면 커서가 생기고, 집으면 그 동이 골라져요. 벌리기가 맞지 않으면 손을 그 자리에 두고 아래 버튼을 누르세요.
                 </p>
                 <div className={styles.tabs}>
                   <button disabled={hands.view.distance === null}

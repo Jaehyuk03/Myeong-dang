@@ -4,12 +4,13 @@ import { FilesetResolver, HandLandmarker, type NormalizedLandmark } from "@media
 import { useEffect, useRef, useState } from "react";
 
 // Webcam hands → the map. MediaPipe Hand Landmarker runs in the browser, no server. Each camera frame:
-//   two open hands      → the distance between the palms sets the spread (closed 0 … open 1)
-//   two pinching hands  → the change in distance zooms (apart = closer); the spread holds still
-//   two hands, up/down  → raising both hands tilts the view to the side (to see the relief), lowering looks down
-//   two hands, tilted   → turning them like a steering wheel turns the map a little
-//   (turning and tilting follow the change in the hands, so hands held still keep the map still)
+//   two open hands      → the distance between the palms sets the spread (closed 0 … open 1); nothing else moves
+//   two fists           → grab the map: raising both tilts the view to the side (the relief), lowering looks down;
+//                         turning them like a steering wheel turns the map a little (both follow the change, so
+//                         still fists keep the map still)
+//   two pinching hands  → the change in distance zooms (apart = closer)
 //   one hand            → a cursor at the base of the index finger; pinching picks the 동 under it
+// Each hand is read as open, fist or pinch; the two hands act only when they show the same shape.
 //   no hands            → after IDLE_MS the layers close (spread eases back to 0)
 // Pictures are mirrored, so moving your right hand moves things to the right.
 
@@ -24,6 +25,7 @@ const STILL_TURN = 0.15, STILL_LIFT = 0.0015; // smaller changes per frame (degr
 const SETTLE = 0.3; // how much each new frame counts in the smoothed hand position (lower = steadier)
 const PINCH_ON = 0.22, PINCH_OFF = 0.38; // thumb–index gap as a share of the hand's size: closes below ON, opens above OFF
 const PINCH_HOLD = 200; // both hands must pinch this long (ms) before zooming, so spreading never zooms by accident
+const FIST_HOLD = 150; // both hands must be fists this long (ms) before the map turns
 const REACH = 0.7; // the cursor crosses the whole screen when the hand crosses this share of the camera
 const SAVED = "myeongdang-hands";
 
@@ -47,9 +49,17 @@ const palm = (hand: NormalizedLandmark[]) => {
   const ids = [0, 5, 9, 13, 17];
   return { x: 1 - ids.reduce((s, i) => s + hand[i].x, 0) / ids.length, y: ids.reduce((s, i) => s + hand[i].y, 0) / ids.length };
 };
-// How open the pinch is: thumb tip to index tip, as a share of the hand's size (wrist to middle knuckle),
-// in 3D so a hand seen from the side does not look pinched.
-const pinchGap = (hand: NormalizedLandmark[]) => gap3(hand[4], hand[8]) / (gap3(hand[0], hand[9]) || 1);
+// A hand's shape, with a little stickiness (`was`) so it does not flicker between shapes.
+//   pinch: thumb tip to index tip under PINCH_ON of the hand's size (wrist to middle knuckle), in 3D
+//   fist:  at least 3 of the 4 fingertips closer to the wrist than their knuckles are (curled)
+//   open:  anything else
+type Shape = "open" | "fist" | "pinch";
+function shapeOf(hand: NormalizedLandmark[], was: Shape | undefined): Shape {
+  const pinch = gap3(hand[4], hand[8]) / (gap3(hand[0], hand[9]) || 1);
+  if (pinch < (was === "pinch" ? PINCH_OFF : PINCH_ON)) return "pinch";
+  const curled = [[8, 5], [12, 9], [16, 13], [20, 17]].filter(([tip, knuckle]) => gap3(hand[tip], hand[0]) < gap3(hand[knuckle], hand[0]) * 1.15).length;
+  return curled >= (was === "fist" ? 2 : 3) ? "fist" : "open";
+}
 
 function loadCalibration(): Calibration {
   try {
@@ -93,8 +103,9 @@ export function useHands(enabled: boolean, actions: HandActions) {
       setStatus("running");
 
       let spread = 0, sent = -1, lastSeen = performance.now(), lastFrame = -1, lastView = 0;
-      let pinched: boolean[] = [], zoomFrom: number | null = null, onePinched = false, oneSince = 0, bothSince = 0;
-      let steady: { turn: number; y: number } | null = null; // smoothed angle and height of the two hands
+      let shapes: Shape[] = [], pair: Shape | "" = "", pairSince = 0; // the shape both hands share, and since when
+      let zoomFrom: number | null = null, onePinched = false, oneSince = 0;
+      let steady: { turn: number; y: number } | null = null; // smoothed angle and height of the two fists
       const loop = () => {
         if (stopped) return;
         frame = requestAnimationFrame(loop);
@@ -105,41 +116,39 @@ export function useHands(enabled: boolean, actions: HandActions) {
         // Left hand on screen first, so tilt and pinch states keep their order.
         const order = hands.map((h, i) => ({ h, i, p: palm(h) })).sort((a, b) => a.p.x - b.p.x);
         const palms = order.map((o) => o.p);
-        pinched = order.map((o, j) => {
-          const g = pinchGap(o.h), was = pinched[j] ?? false;
-          return was ? g < PINCH_OFF : g < PINCH_ON; // a little stickiness so it does not flicker
-        });
+        shapes = order.map((o, j) => shapeOf(o.h, shapes[j]));
+        const pinched = shapes.map((s) => s === "pinch");
         let d: number | null = null, mode = "";
 
         if (palms.length === 2) {
           d = gap(palms[0], palms[1]);
           lastSeen = now;
-          // Turn and tilt the view by how much the hands' angle and height changed since the last frame (smoothed),
-          // so hands held still keep the map still.
-          const turn = (Math.atan2(palms[1].y - palms[0].y, palms[1].x - palms[0].x) * 180) / Math.PI, y = (palms[0].y + palms[1].y) / 2;
-          if (steady) {
-            const next = { turn: steady.turn + (turn - steady.turn) * SETTLE, y: steady.y + (y - steady.y) * SETTLE };
-            const dTurn = Math.abs(next.turn - steady.turn) < STILL_TURN ? 0 : next.turn - steady.turn;
-            const dLift = Math.abs(next.y - steady.y) < STILL_LIFT ? 0 : next.y - steady.y;
-            if (dTurn || dLift) act.current.orbit((dTurn * TURN * Math.PI) / 180, -dLift * LIFT); // hands up (y smaller) = towards the side
-            steady = next;
-          } else steady = { turn, y };
-          const both = pinched[0] && pinched[1];
-          if (!both) bothSince = 0;
-          else if (!bothSince) bothSince = now;
-          if (both && now - bothSince > PINCH_HOLD) {
-            // Both pinching (held): zoom by how much the distance changed since the last frame.
-            if (zoomFrom !== null) act.current.zoom(d / zoomFrom);
-            zoomFrom = d;
-            mode = "확대·축소";
-          } else if (both) {
-            zoomFrom = null; // pinching, not yet held long enough: the spread holds
-            mode = "집는 중";
-          } else {
-            zoomFrom = null;
+          const same = shapes[0] === shapes[1] ? shapes[0] : "";
+          if (same !== pair) { pair = same; pairSince = now; steady = null; zoomFrom = null; } // a new gesture starts fresh
+          if (same === "open") {
+            // Open hands: the spread, and only the spread.
             const { closed, open } = cal.current;
             spread += (Math.min(1, Math.max(0, (d - closed) / (open - closed))) - spread) * FOLLOW;
             mode = "벌리기";
+          } else if (same === "fist" && now - pairSince > FIST_HOLD) {
+            // Fists: turn and tilt the view by how much the fists' angle and height changed since the last frame
+            // (smoothed), so fists held still keep the map still.
+            const turn = (Math.atan2(palms[1].y - palms[0].y, palms[1].x - palms[0].x) * 180) / Math.PI, y = (palms[0].y + palms[1].y) / 2;
+            if (steady) {
+              const next = { turn: steady.turn + (turn - steady.turn) * SETTLE, y: steady.y + (y - steady.y) * SETTLE };
+              const dTurn = Math.abs(next.turn - steady.turn) < STILL_TURN ? 0 : next.turn - steady.turn;
+              const dLift = Math.abs(next.y - steady.y) < STILL_LIFT ? 0 : next.y - steady.y;
+              if (dTurn || dLift) act.current.orbit((dTurn * TURN * Math.PI) / 180, -dLift * LIFT); // fists up (y smaller) = towards the side
+              steady = next;
+            } else steady = { turn, y };
+            mode = "회전 (주먹)";
+          } else if (same === "pinch" && now - pairSince > PINCH_HOLD) {
+            // Pinches: zoom by how much the distance changed since the last frame.
+            if (zoomFrom !== null) act.current.zoom(d / zoomFrom);
+            zoomFrom = d;
+            mode = "확대·축소 (집기)";
+          } else {
+            mode = same ? "잡는 중" : "두 손 모양이 달라요"; // everything holds still
           }
           act.current.cursor(null, false);
           onePinched = false;
@@ -148,7 +157,7 @@ export function useHands(enabled: boolean, actions: HandActions) {
           lastSeen = now;
           zoomFrom = null;
           steady = null;
-          bothSince = 0;
+          pair = "";
           // Cursor at the base of the index finger: it stays put while the fingertips pinch.
           const base = mirror(order[0].h[5]);
           const at = { x: Math.min(1, Math.max(0, (base.x - 0.5) / REACH + 0.5)), y: Math.min(1, Math.max(0, (base.y - 0.5) / REACH + 0.5)) };
@@ -160,7 +169,7 @@ export function useHands(enabled: boolean, actions: HandActions) {
         } else {
           zoomFrom = null;
           steady = null;
-          bothSince = 0;
+          pair = "";
           onePinched = false;
           oneSince = now;
           act.current.cursor(null, false);
