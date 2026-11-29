@@ -4,7 +4,8 @@ import { Canvas } from "@react-three/fiber";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MODERN, computeModern, modernTotal, type Deal, type ModernData, type ModernKey, type ModernScores, type School } from "./capital";
 import { Exploded, type Sheet } from "./Exploded";
-import { Gap, type GapStyle, type HyeolLine, type LayerLook, type LiveFill, type PickMark, type PostShape } from "./Gap";
+import { Gap, type GapControl, type GapStyle, type HyeolLine, type LayerLook, type LiveFill, type PickMark, type PostShape } from "./Gap";
+import { useHands, type HandActions, type HandStatus } from "./hands";
 import { PALETTES } from "./palettes";
 import { eok84, priceModel, twinOf, type Feature, type TwinMethod } from "./price";
 import { CRITERIA, computeScores, totalScore, type CriterionKey, type Scores, type Weights } from "./fengshui";
@@ -56,6 +57,13 @@ const LIVE_FILLS: [LiveFill, string][] = [["none", "색 없음"], ["blue", "청"
 const HYEOL_LINES: [HyeolLine, string][] = [["path", "혈 잇기"], ["ring", "혈 윤곽"], ["levels", "기의 등고선"], ["none", "없음"]];
 const LOOKS: [LayerLook, string][] = [["lines", "흰 선"], ["surface", "반투명 면"], ["points", "점"]];
 const MARKS: [PickMark, string][] = [["fill", "채우기"], ["outline", "굵은 윤곽"], ["beam", "빛기둥"]];
+const HAND_STATUS: Record<HandStatus, string> = {
+  off: "",
+  loading: "카메라와 손 인식 모델을 켜는 중… (처음엔 몇 초)",
+  running: "손 인식 중.",
+  "no-camera": "카메라를 쓸 수 없어요. 브라우저 주소창의 카메라 권한을 허용해 주세요.",
+  error: "손 인식 모델을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.",
+};
 const TWIN_METHODS: [TwinMethod, string, string][] = [
   ["land", "땅이 같은 동네", "살기 조건(풍수·한강)이 가장 비슷한 동네와, 그 동네의 실제 값"],
   ["price", "살기 값에 살 수 있는 동네", "이 동네의 살기 값으로 실제로 살 수 있는, 사기 값이 적은 동네"],
@@ -133,6 +141,33 @@ export default function MyeongdangMap() {
   const [paletteNo, setPaletteNo] = useState(1); // 백자 · 백먹금
   const [spread, setSpread] = useState(0); // 0 = layers together (hands closed), 1 = fully apart
   const wheelSpread = useCallback((dy: number) => setSpread((s) => Math.min(1, Math.max(0, s + dy * 0.0015))), []);
+  const [handsOn, setHandsOn] = useState(false); // webcam hands: spread, turn, zoom, pick (hands.ts)
+  const gapControl = useRef<GapControl | null>(null);
+  const cursorEl = useRef<HTMLDivElement>(null), cursorName = useRef<HTMLSpanElement>(null);
+  const nameOf = useRef<(dong: number) => string>(() => ""), hoverTime = useRef(0);
+  // The hand cursor moves every camera frame, so it is moved directly, without re-rendering the page.
+  const handActions = useMemo<HandActions>(() => ({
+    spread: setSpread,
+    rotate: (radians) => gapControl.current?.rotate(radians),
+    zoom: (factor) => gapControl.current?.zoom(factor),
+    cursor: (at, pinching) => {
+      const el = cursorEl.current;
+      if (!el) return;
+      el.style.display = at ? "block" : "none";
+      if (!at) return;
+      el.style.transform = `translate(${at.x * window.innerWidth}px, ${at.y * window.innerHeight}px)`;
+      el.dataset.pinch = pinching ? "1" : "";
+      const now = performance.now();
+      if (now - hoverTime.current > 120 && cursorName.current) { // which 동 is under it, 8 times a second
+        hoverTime.current = now;
+        const dong = gapControl.current?.dongAt(at.x, at.y);
+        cursorName.current.textContent = dong != null ? nameOf.current(dong) : "";
+      }
+    },
+    pick: (at) => gapControl.current?.pickAt(at.x, at.y),
+  }), []);
+  const hands = useHands(handsOn, handActions);
+  const [calibrated, setCalibrated] = useState("");
   const [twinMethod, setTwinMethod] = useState<TwinMethod>("price");
   const [lifeIsLive, setLifeIsLive] = useState(false); // 생활 on the 살기 side?
   const [gapPick, setGapPick] = useState<number | null>(null); // picked 동 in the 살기 · 사기 view
@@ -347,6 +382,7 @@ export default function MyeongdangMap() {
     actual: new Map(model?.dongs.map((d) => [d.dong, d.actual]) ?? []),
   }), [model]);
   const dongName = (k: number) => `${districts.find((g) => g.code === dongs[k].code.slice(0, 5))?.name ?? ""} ${dongs[k].name}`;
+  nameOf.current = (k) => (gapMaps.actual.has(k) ? `${dongName(k)} · 집으면 선택` : `${dongName(k)} · 거래 부족`);
   const gapMine = model?.dongs.find((d) => d.dong === gapPick) ?? null;
   const gapTwin = model && gapMine ? twinOf(model, gapMine.dong, twinMethod) : null;
   const gapTwins = model && gapMine ? TWIN_METHODS.map(([m]) => twinOf(model, gapMine.dong, m)) : [];
@@ -391,7 +427,7 @@ export default function MyeongdangMap() {
           {tab === "gap" ? (
             cellDong && fsTotal && (
               <Gap terrain={terrain} isWater={fs.isWater} cellDong={cellDong} districts={districts} dongs={dongs} hyeol={fs.spot}
-                live={gapMaps.live} actual={gapMaps.actual} style={gapStyle} shape={postShape} look={look} mark={mark} liveFill={liveFill} hyeolLine={hyeolLine} volumeOpacity={volumeOpacity} spread={spread} palette={palette} onSpread={wheelSpread}
+                live={gapMaps.live} actual={gapMaps.actual} style={gapStyle} shape={postShape} look={look} mark={mark} liveFill={liveFill} hyeolLine={hyeolLine} volumeOpacity={volumeOpacity} spread={spread} palette={palette} onSpread={wheelSpread} control={gapControl}
                 picked={gapMark(gapMine)} twin={gapMark(gapTwin, true)}
                 onPickCell={(col, row) => {
                   const k = cellDong[Math.min(terrain.rows - 1, Math.max(0, row)) * terrain.cols + Math.min(terrain.cols - 1, Math.max(0, col))];
@@ -479,6 +515,26 @@ export default function MyeongdangMap() {
                 <button key={k} className={mark === k ? styles.active : ""} onClick={() => setMark(k)}>{label}</button>
               ))}
             </div>
+            <h2>손 인식 · 웹캠</h2>
+            <div className={styles.tabs}>
+              <button className={handsOn ? styles.active : ""} onClick={() => setHandsOn(!handsOn)}>
+                {handsOn ? "손 인식 끄기" : "손 인식 켜기"}
+              </button>
+            </div>
+            {handsOn && (
+              <>
+                <p className={styles.small}>
+                  {HAND_STATUS[hands.status]} 두 손을 펴서 모았다 벌리면 벌리기, 두 손을 기울이면 회전, 두 손으로 집고 벌리면 확대예요. 한 손을 펴면 커서가 생기고, 집으면 그 동이 골라져요. 벌리기가 맞지 않으면 손을 그 자리에 두고 아래 버튼을 누르세요.
+                </p>
+                <div className={styles.tabs}>
+                  <button disabled={hands.view.distance === null}
+                    onClick={() => setCalibrated(hands.calibrate("closed") ? "모은 상태 저장" : "두 손이 더 떨어져 있어야 해요")}>지금이 모은 상태</button>
+                  <button disabled={hands.view.distance === null}
+                    onClick={() => setCalibrated(hands.calibrate("open") ? "벌린 상태 저장" : "두 손이 더 떨어져 있어야 해요")}>지금이 다 벌린 상태</button>
+                </div>
+                {calibrated && <p className={styles.small}>{calibrated}</p>}
+              </>
+            )}
             <label className={styles.slider}>
               <span>벌리기 (손 벌림)</span>
               <input type="range" min={0} max={1} step={0.01} value={spread} onChange={(e) => setSpread(Number(e.target.value))} />
@@ -734,6 +790,30 @@ export default function MyeongdangMap() {
           </>
         )}
       </aside>
+
+      {handsOn && (
+        // Camera preview, mirrored like a mirror: the palm centres and the line between them.
+        <div className={styles.cam}>
+          <div className={styles.mirror}>
+            <video ref={hands.video} muted playsInline />
+            <svg viewBox="0 0 1 1" preserveAspectRatio="none">
+              {hands.view.palms.length === 2 && (
+                <line x1={hands.view.palms[0].x} y1={hands.view.palms[0].y} x2={hands.view.palms[1].x} y2={hands.view.palms[1].y}
+                  stroke={palette.buy} strokeWidth={0.01} />
+              )}
+              {hands.view.palms.map((p, k) => <circle key={k} cx={p.x} cy={p.y} r={0.025} fill={palette.live} />)}
+            </svg>
+          </div>
+          <p>{hands.view.mode && `${hands.view.mode} · `}손 {hands.view.palms.length}개 · 벌림 {Math.round(hands.view.spread * 100)}
+            {hands.view.distance !== null && ` · 거리 ${Math.round(hands.view.distance * 100)} (모음 ${Math.round(hands.calibration.closed * 100)} ~ 벌림 ${Math.round(hands.calibration.open * 100)})`}</p>
+        </div>
+      )}
+
+      {/* The hand cursor (one hand): moved by handActions.cursor. */}
+      <div ref={cursorEl} className={styles.handCursor} style={{ display: "none", color: palette.mark }}>
+        <i />
+        <span ref={cursorName} />
+      </div>
 
       <div className={styles.legend}>
         {tab === "gap" ? (

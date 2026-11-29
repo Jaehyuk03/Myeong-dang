@@ -132,8 +132,14 @@ function contour(v: Float32Array, nc: number, nr: number, t: number, ok: (k: num
 }
 
 type Picked = { dong: number; col: number; row: number; label: string } | null;
+export type GapControl = {
+  rotate: (radians: number) => void;
+  zoom: (factor: number) => void; // > 1 = closer
+  dongAt: (x: number, y: number) => number | null; // x, y: 0–1 of the screen
+  pickAt: (x: number, y: number) => void;
+};
 
-export function Gap({ terrain, isWater, cellDong, districts, dongs, hyeol, live, actual, style, shape, look, mark, liveFill, hyeolLine, volumeOpacity, spread, palette, picked, twin, onPickCell, onSpread }: {
+export function Gap({ terrain, isWater, cellDong, districts, dongs, hyeol, live, actual, style, shape, look, mark, liveFill, hyeolLine, volumeOpacity, spread, palette, picked, twin, onPickCell, onSpread, control }: {
   terrain: Terrain;
   isWater: Uint8Array;
   cellDong: Int16Array;
@@ -155,6 +161,7 @@ export function Gap({ terrain, isWater, cellDong, districts, dongs, hyeol, live,
   twin: Picked;
   onPickCell: (col: number, row: number) => void;
   onSpread: (delta: number) => void; // mouse wheel, standing in for the hands
+  control?: React.RefObject<GapControl | null>; // filled in here, used by the hands
 }) {
   const { cols, rows, cellMeters, height, bounds } = terrain;
   const nc = Math.floor((cols - 1) / STEP) + 1, nr = Math.floor((rows - 1) / STEP) + 1;
@@ -478,16 +485,55 @@ export function Gap({ terrain, isWater, cellDong, districts, dongs, hyeol, live,
   // Clicking picks the 동 you see: on layer 3, the highest corner of the triangle hit (the volume you clicked,
   // not the 동 behind it); on a column, that column's 동.
   const pickSample = (k: number) => onPickCell((k % nc) * STEP, Math.floor(k / nc) * STEP);
+  const highest = (face: { a: number; b: number; c: number }) => {
+    const p = surfaces.real.attributes.position as THREE.BufferAttribute;
+    return [face.a, face.b, face.c].reduce((m, i) => (p.getY(i) > p.getY(m) ? i : m));
+  };
   const pickSurface = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
-    if (!e.face) return;
-    const p = surfaces.real.attributes.position as THREE.BufferAttribute;
-    pickSample([e.face.a, e.face.b, e.face.c].reduce((m, i) => (p.getY(i) > p.getY(m) ? i : m)));
+    if (e.face) pickSample(highest(e.face));
   };
   const pickColumn = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
     if (e.instanceId !== undefined && posts[e.instanceId]) pickSample(posts[e.instanceId].k);
   };
+
+  // What the hands can do (see hands.ts): turn and zoom the camera around its target, and find or pick the
+  // 동 under a point of the screen (x, y: 0–1), by the same rule as a click.
+  const orbit = useThree((s) => s.controls) as unknown as { target: THREE.Vector3; update: () => void } | null;
+  const realMesh = useRef<THREE.Mesh>(null);
+  const raycaster = useMemo(() => new THREE.Raycaster(), []);
+  useEffect(() => {
+    if (!control) return;
+    const target = () => orbit?.target ?? new THREE.Vector3();
+    const sampleUnder = (x: number, y: number) => {
+      raycaster.setFromCamera(new THREE.Vector2(x * 2 - 1, 1 - y * 2), camera);
+      const hit = raycaster.intersectObjects([realMesh.current, columns.current].filter((o) => !!o) as THREE.Object3D[], false)[0];
+      if (!hit) return null;
+      if (hit.object === columns.current) return hit.instanceId !== undefined ? posts[hit.instanceId]?.k ?? null : null;
+      return hit.face ? highest(hit.face) : null;
+    };
+    control.current = {
+      rotate: (radians) => {
+        const t = target();
+        camera.position.copy(camera.position.clone().sub(t).applyAxisAngle(new THREE.Vector3(0, 1, 0), radians).add(t));
+        orbit?.update();
+      },
+      zoom: (factor) => {
+        const t = target(), offset = camera.position.clone().sub(t);
+        camera.position.copy(offset.setLength(Math.min(80, Math.max(6, offset.length() / factor))).add(t));
+        orbit?.update();
+      },
+      dongAt: (x, y) => {
+        const k = sampleUnder(x, y);
+        return k !== null && samples.inside[k] && samples.dong[k] >= 0 ? samples.dong[k] : null;
+      },
+      pickAt: (x, y) => {
+        const k = sampleUnder(x, y);
+        if (k !== null) pickSample(k);
+      },
+    };
+  }); // every render, so it always sees the current layers
 
   // Points on layer 3 (at the target spread) for labels and the arc to the twin.
   const onReal = (p: { col: number; row: number }, lift: number) => {
@@ -566,7 +612,7 @@ export function Gap({ terrain, isWater, cellDong, districts, dongs, hyeol, live,
       {/* Layer 3: 실거래가. Its surface also takes the clicks (invisible unless shown as a surface). */}
       {look === "lines" && <lineSegments geometry={wires.real}><lineBasicMaterial vertexColors /></lineSegments>}
       {look === "points" && <points geometry={dots.real}><pointsMaterial vertexColors size={0.09} /></points>}
-      <mesh geometry={surfaces.real} onClick={pickSurface}>
+      <mesh ref={realMesh} geometry={surfaces.real} onClick={pickSurface}>
         <meshLambertMaterial vertexColors transparent opacity={look === "surface" ? 0.3 : 0} alphaMap={mask.texture} alphaTest={look === "surface" ? 0.1 : 0}
           depthWrite={false} side={THREE.DoubleSide} />
       </mesh>
