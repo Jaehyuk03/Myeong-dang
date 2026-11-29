@@ -571,3 +571,22 @@
 .camLeft {
   left: 16px;
 }
+
+/* Panel scrollbars: one thin dark-grey bar, no light track. */
+.panel {
+  scrollbar-width: thin;
+  scrollbar-color: #3a3e46 transparent;
+}
+
+.panel::-webkit-scrollbar {
+  width: 6px;
+}
+
+.panel::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.panel::-webkit-scrollbar-thumb {
+  background: #3a3e46;
+  border-radius: 3px;
+}
