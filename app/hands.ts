@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from "react";
 // Each hand is read as open, fist or pinch; the two hands act only when they show the same shape.
 //   no hands            → after IDLE_MS the layers close (spread eases back to 0)
 // Pictures are mirrored, so moving your right hand moves things to the right.
+// Any camera the browser sees works, including an Intel RealSense (its RGB camera shows up as a webcam).
 
 const WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm";
 const MODEL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
@@ -69,11 +70,14 @@ function loadCalibration(): Calibration {
   return { closed: 0.15, open: 0.75 };
 }
 
-export function useHands(enabled: boolean, actions: HandActions) {
+export type Camera = { id: string; label: string };
+
+export function useHands(enabled: boolean, actions: HandActions, cameraId = "") {
   const video = useRef<HTMLVideoElement>(null);
   const [status, setStatus] = useState<HandStatus>("off");
   const [view, setView] = useState<HandView>({ palms: [], pinching: [], distance: null, spread: 0, mode: "" });
   const [calibration, setCalibration] = useState<Calibration>({ closed: 0.15, open: 0.75 });
+  const [cameras, setCameras] = useState<Camera[]>([]);
   const cal = useRef(calibration), distance = useRef<number | null>(null), act = useRef(actions);
   useEffect(() => { act.current = actions; }, [actions]);
   useEffect(() => { const c = loadCalibration(); cal.current = c; setCalibration(c); }, []);
@@ -83,12 +87,18 @@ export function useHands(enabled: boolean, actions: HandActions) {
     let stopped = false, frame = 0, stream: MediaStream | null = null, landmarker: HandLandmarker | null = null;
     (async () => {
       setStatus("loading");
+      const size = { width: 640, height: 480 };
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
+        // The chosen camera; if it is gone (unplugged), any camera.
+        stream = await navigator.mediaDevices.getUserMedia({ video: cameraId ? { ...size, deviceId: { exact: cameraId } } : size })
+          .catch(() => navigator.mediaDevices.getUserMedia({ video: size }));
       } catch {
         setStatus("no-camera");
         return;
       }
+      // Camera names are only readable once a camera is allowed, so list them now.
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      setCameras(devices.filter((dv) => dv.kind === "videoinput").map((dv, k) => ({ id: dv.deviceId, label: dv.label || `카메라 ${k + 1}` })));
       const v = video.current;
       if (stopped || !v) return;
       v.srcObject = stream;
@@ -188,7 +198,7 @@ export function useHands(enabled: boolean, actions: HandActions) {
       landmarker?.close();
       act.current.cursor(null, false);
     };
-  }, [enabled]);
+  }, [enabled, cameraId]);
 
   // Hold the hands where "closed" or "open" should be, then call this.
   const calibrate = (which: keyof Calibration) => {
@@ -201,5 +211,5 @@ export function useHands(enabled: boolean, actions: HandActions) {
     return true;
   };
 
-  return { video, status, view, calibration, calibrate };
+  return { video, status, view, calibration, calibrate, cameras };
 }

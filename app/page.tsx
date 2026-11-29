@@ -166,7 +166,10 @@ export default function MyeongdangMap() {
     },
     pick: (at) => gapControl.current?.pickAt(at.x, at.y),
   }), []);
-  const hands = useHands(handsOn, handActions);
+  const [cameraId, setCameraId] = useState(""); // which camera (e.g. the RealSense RGB camera), remembered
+  useEffect(() => { setCameraId(localStorage.getItem("myeongdang-camera") ?? ""); }, []);
+  const hands = useHands(handsOn, handActions, cameraId);
+  const [panelOpen, setPanelOpen] = useState(true); // the left panel can be folded away
   const [calibrated, setCalibrated] = useState("");
   const [twinMethod, setTwinMethod] = useState<TwinMethod>("price");
   const [lifeIsLive, setLifeIsLive] = useState(false); // 생활 on the 살기 side?
@@ -456,8 +459,12 @@ export default function MyeongdangMap() {
       )}
 
       {/* Left: what to look at. */}
-      <aside className={styles.panel}>
-        <h1>명당 지도 · 서울</h1>
+      {!panelOpen && <button className={styles.unfold} onClick={() => setPanelOpen(true)}>▶ 패널</button>}
+      <aside className={`${styles.panel} ${panelOpen ? "" : styles.folded}`}>
+        <h1 className={styles.panelHead}>
+          명당 지도 · 서울
+          <button onClick={() => setPanelOpen(false)} title="패널 접기">◀ 접기</button>
+        </h1>
         <div className={styles.tabs}>
           {[["fs:", "fs:total", "풍수 명당"], ["mo:", "mo:total", "현대 명당"], ["compare", "compare", "비교"], ["gap", "gap", "살기·사기"]].map(([t, k, label]) => (
             <button key={k} disabled={k !== "fs:total" && !mo} className={tab === t ? styles.active : ""}
@@ -523,6 +530,11 @@ export default function MyeongdangMap() {
             </div>
             {handsOn && (
               <>
+                <select value={cameraId} onChange={(e) => { setCameraId(e.target.value); localStorage.setItem("myeongdang-camera", e.target.value); }}>
+                  <option value="">기본 카메라</option>
+                  {hands.cameras.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+                </select>
+                <p className={styles.small}>RealSense는 이름에 RGB가 들어간 카메라를 고르세요. 고른 카메라는 기억돼요.</p>
                 <p className={styles.small}>
                   {HAND_STATUS[hands.status]} 두 손을 펴서 모았다 벌리면 벌리기예요. 두 주먹을 쥐고 함께 올리면 옆에서, 내리면 위에서 보고, 핸들처럼 돌리면 조금 회전해요. 두 손으로 집고 벌리면 확대예요. 한 손을 펴면 커서가 생기고, 집으면 그 동이 골라져요. 벌리기가 맞지 않으면 손을 그 자리에 두고 아래 버튼을 누르세요.
                 </p>
@@ -793,7 +805,7 @@ export default function MyeongdangMap() {
 
       {handsOn && (
         // Camera preview, mirrored like a mirror: the palm centres and the line between them.
-        <div className={styles.cam}>
+        <div className={`${styles.cam} ${panelOpen ? "" : styles.camLeft}`}>
           <div className={styles.mirror}>
             <video ref={hands.video} muted playsInline />
             <svg viewBox="0 0 1 1" preserveAspectRatio="none">

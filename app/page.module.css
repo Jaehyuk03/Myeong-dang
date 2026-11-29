@@ -526,3 +526,39 @@
 .handCursor span:empty {
   display: none;
 }
+
+/* Folding the left panel: a small button brings it back. */
+.panelHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.panelHead button,
+.unfold {
+  padding: 4px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  background: rgba(10, 12, 16, 0.82);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  font-weight: normal;
+  cursor: pointer;
+}
+
+.unfold {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  z-index: 5;
+}
+
+.folded {
+  display: none;
+}
+
+.camLeft {
+  left: 16px;
+}
