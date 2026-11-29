@@ -459,12 +459,9 @@ export default function MyeongdangMap() {
       )}
 
       {/* Left: what to look at. */}
-      {!panelOpen && <button className={styles.unfold} onClick={() => setPanelOpen(true)}>▶ 패널</button>}
-      <aside className={`${styles.panel} ${panelOpen ? "" : styles.folded}`}>
-        <h1 className={styles.panelHead}>
-          명당 지도 · 서울
-          <button onClick={() => setPanelOpen(false)} title="패널 접기">◀ 접기</button>
-        </h1>
+      <div className={`${styles.drawer} ${panelOpen ? "" : styles.folded}`}>
+      <aside className={`${styles.panel} ${styles.leftPanel}`}>
+        <h1>명당 지도 · 서울</h1>
         <div className={styles.tabs}>
           {[["fs:", "fs:total", "풍수 명당"], ["mo:", "mo:total", "현대 명당"], ["compare", "compare", "비교"], ["gap", "gap", "살기·사기"]].map(([t, k, label]) => (
             <button key={k} disabled={k !== "fs:total" && !mo} className={tab === t ? styles.active : ""}
@@ -707,6 +704,11 @@ export default function MyeongdangMap() {
           상가 소상공인시장진흥공단 · 학교 전국초중등학교위치표준데이터
         </p>
       </aside>
+        {/* The handle on the panel's right edge: slides the panel out of the way and back. */}
+        <button className={styles.handle} onClick={() => setPanelOpen(!panelOpen)} title={panelOpen ? "패널 접기" : "패널 펴기"}>
+          <svg viewBox="0 0 10 16" width="10" height="16"><path d={panelOpen ? "M7 2 L2 8 L7 14" : "M3 2 L8 8 L3 14"} fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>
+        </button>
+      </div>
 
       {/* Right: exploded layer list, or live market + rankings. */}
       <aside className={`${styles.panel} ${styles.right}`}>

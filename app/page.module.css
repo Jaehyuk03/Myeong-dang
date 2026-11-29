@@ -527,36 +527,45 @@
   display: none;
 }
 
-/* Folding the left panel: a small button brings it back. */
-.panelHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.panelHead button,
-.unfold {
-  padding: 4px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 6px;
-  background: rgba(10, 12, 16, 0.82);
-  color: inherit;
-  font: inherit;
-  font-size: 12px;
-  font-weight: normal;
-  cursor: pointer;
-}
-
-.unfold {
+/* The left panel slides away to the left; the handle on its right edge stays on screen. */
+.drawer {
   position: fixed;
   top: 16px;
   left: 16px;
   z-index: 5;
+  transition: transform 0.3s ease;
 }
 
-.folded {
-  display: none;
+.drawer.folded {
+  transform: translateX(calc(-100% - 16px));
+}
+
+.leftPanel {
+  position: relative;
+  top: auto;
+  left: auto;
+}
+
+.handle {
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-left: none;
+  border-radius: 0 8px 8px 0;
+  background: rgba(10, 12, 16, 0.82);
+  color: inherit;
+  cursor: pointer;
+}
+
+.handle:hover {
+  background: rgba(40, 44, 52, 0.95);
 }
 
 .camLeft {
