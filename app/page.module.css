@@ -1,0 +1,450 @@
+.container {
+  position: fixed;
+  inset: 0;
+  background: #0b0d10;
+  color: white;
+  font: 13px ui-sans-serif, system-ui, sans-serif;
+}
+
+.loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  opacity: 0.7;
+}
+
+/* Control panel, top left. */
+.panel {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  width: 280px;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  padding: 14px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 10px;
+  background: rgba(10, 12, 16, 0.82);
+}
+
+.panel h1 {
+  margin: 0 0 10px;
+  font-size: 16px;
+}
+
+.panel h2 {
+  margin: 14px 0 6px;
+  font-size: 12px;
+  opacity: 0.6;
+  font-weight: 500;
+}
+
+.panel select {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 6px;
+  border-radius: 6px;
+  background: #1a1d22;
+  color: white;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.slider {
+  display: grid;
+  grid-template-columns: 1fr 90px 28px;
+  align-items: center;
+  gap: 6px;
+  margin: 3px 0;
+}
+
+.slider b {
+  text-align: right;
+  font-weight: 500;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list li {
+  display: flex;
+  justify-content: space-between;
+  padding: 2px 0;
+}
+
+.small {
+  margin: 4px 0;
+  font-size: 11px;
+  opacity: 0.6;
+}
+
+.toggle {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 4px 0;
+  cursor: pointer;
+}
+
+/* Right panel: rankings. */
+.right {
+  left: auto;
+  right: 16px;
+  width: 250px;
+}
+
+.rank {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rank li {
+  display: grid;
+  grid-template-columns: 24px 1fr auto;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  cursor: pointer;
+}
+
+.rank li:first-child {
+  font-size: 15px;
+}
+
+.rankNo {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #ffd54a;
+  color: #111;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.rank b {
+  color: #ffd54a;
+}
+
+.bars {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bars li {
+  display: grid;
+  grid-template-columns: 96px 1fr 26px;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.bars i {
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(to right, #d9cc4d, #d91a1a);
+}
+
+.bars b {
+  text-align: right;
+  font-weight: 500;
+}
+
+/* Colour legend, bottom centre. */
+.legend {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(10, 12, 16, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+.legend i {
+  width: 220px;
+  height: 10px;
+  border-radius: 5px;
+}
+
+.legend em {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-style: normal;
+  opacity: 0.8;
+}
+
+.water {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: rgb(51, 107, 179);
+}
+
+.toggle .swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  flex: none;
+}
+
+.bars small {
+  display: block;
+  font-size: 10px;
+  opacity: 0.5;
+}
+
+/* 풍수 / 현대 / 비교 tabs and the exploded button. */
+.tabs {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.tabs button,
+.explode {
+  padding: 7px 4px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  background: #1a1d22;
+  color: white;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tabs button:disabled,
+.explode:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.explode {
+  width: 100%;
+  margin-bottom: 10px;
+}
+
+.tabs .active,
+.explode.active {
+  background: #ffd54a;
+  color: #111;
+  border-color: #ffd54a;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.cards div {
+  padding: 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.cards h3 {
+  margin: 0;
+  font-size: 13px;
+  display: flex;
+  justify-content: space-between;
+}
+
+.cards h3 b {
+  color: #ffd54a;
+  font-size: 18px;
+}
+
+.cards p {
+  margin: 2px 0;
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+}
+
+.deal {
+  margin: 4px 0 8px;
+  padding: 6px 8px;
+  border-left: 3px solid #e040a0;
+  font-size: 12px;
+}
+
+/* Live market panel. */
+.live {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: #ff3b5c;
+  animation: pulse 1.2s infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.2;
+  }
+}
+
+.corr {
+  margin: 6px 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(224, 64, 160, 0.12);
+  font-size: 12px;
+}
+
+.corr p {
+  margin: 2px 0;
+}
+
+.corr b {
+  color: #ffd54a;
+}
+
+.ticker {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 11px;
+}
+
+.ticker li {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 3px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  cursor: pointer;
+}
+
+.ticker span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ticker b {
+  color: #e040a0;
+}
+
+.fresh {
+  animation: pulse 1s 6;
+}
+
+.priceBar {
+  background: linear-gradient(to right, #7a2a6a, #e040a0) !important;
+}
+
+.sheetList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sheetList li {
+  padding: 7px 8px;
+  margin: 3px 0;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  cursor: pointer;
+}
+
+.sheetList li.active,
+.sheetList li:hover {
+  background: #ffd54a;
+  color: #111;
+}
+
+.sheetList small {
+  opacity: 0.6;
+  margin-right: 4px;
+}
+
+/* 살기 · 사기 view: colour sets, the 살기 | 사기 bar, the list of 동. */
+.palettes {
+  display: grid;
+  gap: 4px;
+}
+
+.palettes button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  background: #1a1d22;
+  color: white;
+  font: inherit;
+  cursor: pointer;
+}
+
+.palettes button.active {
+  border-color: white;
+}
+
+.palettes i {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+}
+
+.palettes span {
+  margin-left: 4px;
+}
+
+.share {
+  display: flex;
+  height: 10px;
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.gapList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gapList li {
+  display: grid;
+  grid-template-columns: 104px 1fr 40px;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.gapList li.active {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.gapList i {
+  display: flex;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.gapList em {
+  font-style: normal;
+  text-align: right;
+}

@@ -1,0 +1,150 @@
+// 살기 값 · 사기 값: how much of a 동's apartment price is paid for living there, and how much for buying it.
+//
+// Hedonic price model (특성 가격 모델): every sale's price per m² is explained by what its place and its flat bring.
+// As usual for prices, the model works on the logarithm, so each feature multiplies the price:
+//
+//   log(price/m²) = base + Σ coefficient × feature  (+ what the features cannot explain)
+//
+//   살기 features: the five 풍수 criteria and 한강·남향 (land that is good to live on).
+//   사기 features: 일자리, 역세권, 학군 (time saved, what is passed on) and, by default, 생활.
+//   Controls:      flat size, floor, building age. Held at the Seoul average, so 동 compare like for like.
+//
+//   살기 값 = the price the model gives this 동's land if its 사기 features were as plain as a
+//            plain 동 in Seoul (the lowest 10% of the 동 with sales).
+//   사기 값 = the real (like-for-like) price − 살기 값: the 사기 features and everything unexplained.
+
+export type Feature = { key: string; label: string; side: "live" | "buy" };
+
+export type DongPrice = {
+  dong: number; // index into the 행정동 list
+  deals: number;
+  actual: number; // 만원/m², like for like (controls at the Seoul average)
+  live: number; // 살기 값, 만원/m²
+  buy: number; // 사기 값 = actual − live (0 when the 동 costs less than its land alone)
+  liveScore: number; // the 살기 features' own part (log): what the land itself does to the price
+};
+
+export type PriceModel = {
+  dongs: DongPrice[];
+  r2: number; // how much of the price differences the features explain (0–1)
+  deals: number;
+  coefficients: { label: string; side: string; percent: number }[]; // % price change for one standard deviation more
+};
+
+const PLAIN = 0.1; // "plain" 사기 = the 10th percentile of the 동 with sales
+
+// Solve (XᵀX + λI) b = Xᵀy by Gaussian elimination. λ keeps the answer steady when features move together.
+function ridge(X: number[][], y: number[], lambda: number) {
+  const p = X[0].length;
+  const A = Array.from({ length: p }, () => new Array(p + 1).fill(0));
+  for (let r = 0; r < X.length; r++) {
+    for (let i = 0; i < p; i++) {
+      A[i][p] += X[r][i] * y[r];
+      for (let j = 0; j < p; j++) A[i][j] += X[r][i] * X[r][j];
+    }
+  }
+  for (let i = 0; i < p; i++) A[i][i] += lambda;
+  for (let c = 0; c < p; c++) {
+    let best = c;
+    for (let r = c + 1; r < p; r++) if (Math.abs(A[r][c]) > Math.abs(A[best][c])) best = r;
+    [A[c], A[best]] = [A[best], A[c]];
+    for (let r = 0; r < p; r++) {
+      if (r === c) continue;
+      const f = A[r][c] / A[c][c];
+      for (let k = c; k <= p; k++) A[r][k] -= f * A[c][k];
+    }
+  }
+  return A.map((row, i) => row[p] / row[i]);
+}
+
+const mean = (v: number[]) => v.reduce((s, x) => s + x, 0) / (v.length || 1);
+const std = (v: number[]) => { const m = mean(v); return Math.sqrt(mean(v.map((x) => (x - m) ** 2))) || 1; };
+
+/**
+ * @param features  what each column means and which side it is on
+ * @param dongFeatures  per 동, the average of every feature over its land (same order as `features`)
+ * @param sales  each sale: its 동, price per m², and its flat (size m², floor, building year)
+ */
+export function priceModel(
+  features: Feature[],
+  dongFeatures: number[][],
+  sales: { dong: number; perM2: number; area: number; floor: number; year: number }[],
+  minDeals = 3,
+): PriceModel | null {
+  const now = new Date().getFullYear();
+  const used = sales.filter((s) => s.dong >= 0 && s.perM2 > 0);
+  if (used.length < 50) return null;
+
+  // Columns: place features (from the 동), then the flat itself. All standardised (mean 0, deviation 1).
+  const raw = used.map((s) => [...dongFeatures[s.dong], s.area, s.floor, s.year ? now - s.year : 20]);
+  const p = raw[0].length, nf = features.length;
+  const mu = Array.from({ length: p }, (_, j) => mean(raw.map((r) => r[j])));
+  const sd = Array.from({ length: p }, (_, j) => std(raw.map((r) => r[j])));
+  const X = raw.map((r) => r.map((x, j) => (x - mu[j]) / sd[j]));
+  const y = used.map((s) => Math.log(s.perM2));
+  const yMean = mean(y);
+  const b = ridge(X, y.map((v) => v - yMean), used.length * 0.01);
+
+  const predict = (row: number[]) => yMean + row.reduce((s, x, j) => s + b[j] * x, 0);
+  const ssTot = y.reduce((s, v) => s + (v - yMean) ** 2, 0);
+  const ssRes = X.reduce((s, row, r) => s + (y[r] - predict(row)) ** 2, 0);
+
+  // A plain 동's 사기 features: for each, the value 10% of the 동 with sales stay below (on the cheap side).
+  const z = (j: number, x: number) => (x - mu[j]) / sd[j];
+  const soldDongs = [...new Set(used.map((s) => s.dong))];
+  const plain = features.map((f, j) => {
+    const vals = soldDongs.map((d) => z(j, dongFeatures[d][j])).sort((a, c) => a - c);
+    const k = Math.floor((b[j] >= 0 ? PLAIN : 1 - PLAIN) * (vals.length - 1));
+    return vals[k];
+  });
+
+  const dongs: DongPrice[] = [];
+  for (const d of soldDongs) {
+    const own = used.map((s, r) => ({ s, r })).filter(({ s }) => s.dong === d);
+    if (own.length < minDeals) continue;
+    // Like for like: take out what each flat's size, floor and age did to its price.
+    const actual = Math.exp(mean(own.map(({ r }) => y[r] - X[r].slice(nf).reduce((t, x, k) => t + b[nf + k] * x, 0))));
+    let liveScore = 0, logLive = yMean;
+    features.forEach((f, j) => {
+      if (f.side === "live") { const part = b[j] * z(j, dongFeatures[d][j]); liveScore += part; logLive += part; }
+      else logLive += b[j] * plain[j];
+    });
+    const live = Math.min(Math.exp(logLive), actual);
+    dongs.push({ dong: d, deals: own.length, actual, live, buy: actual - live, liveScore });
+  }
+
+  const pct = (x: number) => (Math.exp(x) - 1) * 100;
+  return {
+    dongs,
+    r2: 1 - ssRes / ssTot,
+    deals: used.length,
+    coefficients: [
+      ...features.map((f, j) => ({ label: f.label, side: f.side === "live" ? "살기" : "사기", percent: pct(b[j]) })),
+      { label: "면적", side: "집", percent: pct(b[nf]) },
+      { label: "층", side: "집", percent: pct(b[nf + 1]) },
+      { label: "연식", side: "집", percent: pct(b[nf + 2]) },
+    ],
+  };
+}
+
+// The 동 to compare with — two ways, so both can be tried in front of an audience.
+//   "land":  the 동 whose land (살기 features) is most alike, and what it really costs.
+//   "price": the 동 that really costs what this 동's 살기 값 is, with little 사기 in it.
+export type TwinMethod = "land" | "price";
+export function twinOf(model: PriceModel, dong: number, method: TwinMethod) {
+  const me = model.dongs.find((d) => d.dong === dong);
+  if (!me) return null;
+  const others = model.dongs.filter((d) => d.dong !== dong);
+  if (method === "land") {
+    return others.reduce((best, d) =>
+      Math.abs(d.liveScore - me.liveScore) < Math.abs(best.liveScore - me.liveScore) ? d : best);
+  }
+  const shares = model.dongs.map((d) => d.buy / d.actual).sort((a, c) => a - c);
+  const median = shares[Math.floor(shares.length / 2)];
+  const plainOnes = others.filter((d) => d.buy / d.actual <= median);
+  return (plainOnes.length ? plainOnes : others).reduce((best, d) =>
+    Math.abs(d.actual - me.live) < Math.abs(best.actual - me.live) ? d : best);
+}
+
+// 만원/m² → the price of an 84 m² flat (국민평형), in 억.
+export const eok84 = (perM2: number) => (perM2 * 84) / 10000;
