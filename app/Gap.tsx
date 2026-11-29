@@ -133,7 +133,7 @@ function contour(v: Float32Array, nc: number, nr: number, t: number, ok: (k: num
 
 type Picked = { dong: number; col: number; row: number; label: string } | null;
 export type GapControl = {
-  rotate: (radians: number) => void;
+  orbit: (turn: number, tilt: number) => void; // radians: around the map; view tilt (+ = towards the side)
   zoom: (factor: number) => void; // > 1 = closer
   dongAt: (x: number, y: number) => number | null; // x, y: 0–1 of the screen
   pickAt: (x: number, y: number) => void;
@@ -514,9 +514,11 @@ export function Gap({ terrain, isWater, cellDong, districts, dongs, hyeol, live,
       return hit.face ? highest(hit.face) : null;
     };
     control.current = {
-      rotate: (radians) => {
-        const t = target();
-        camera.position.copy(camera.position.clone().sub(t).applyAxisAngle(new THREE.Vector3(0, 1, 0), radians).add(t));
+      orbit: (turn, tilt) => {
+        const t = target(), view = new THREE.Spherical().setFromVector3(camera.position.clone().sub(t));
+        view.theta += turn;
+        view.phi = Math.min(1.45, Math.max(0.12, view.phi + tilt)); // from almost straight down to almost level
+        camera.position.copy(new THREE.Vector3().setFromSpherical(view).add(t));
         orbit?.update();
       },
       zoom: (factor) => {
