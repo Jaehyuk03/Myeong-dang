@@ -572,6 +572,15 @@
   left: 16px;
 }
 
+/* The right panel slides out to the right when the left one folds. */
+.right {
+  transition: transform 0.3s ease;
+}
+
+.rightFolded {
+  transform: translateX(calc(100% + 16px));
+}
+
 /* Panel scrollbars: one thin dark-grey bar, no light track. */
 .panel {
   scrollbar-width: thin;

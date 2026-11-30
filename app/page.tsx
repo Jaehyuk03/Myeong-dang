@@ -710,8 +710,8 @@ export default function MyeongdangMap() {
         </button>
       </div>
 
-      {/* Right: exploded layer list, or live market + rankings. */}
-      <aside className={`${styles.panel} ${styles.right}`}>
+      {/* Right: exploded layer list, or live market + rankings. Folds away with the left panel. */}
+      <aside className={`${styles.panel} ${styles.right} ${panelOpen ? "" : styles.rightFolded}`}>
         {tab === "gap" ? (
           <>
             <h2>사기 비율이 높은 동 → 낮은 동</h2>
