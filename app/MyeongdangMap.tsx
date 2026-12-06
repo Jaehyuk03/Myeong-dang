@@ -398,13 +398,19 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
     { key: "mo:school", label: "학군", side: "buy" },
     { key: "mo:life", label: "생활", side: lifeIsLive ? "live" : "buy" },
   ], [lifeIsLive]);
-  const model = useMemo(() => {
+  const fit = useMemo(() => {
     if (!fs || !mo || !cellDong || !deals.length) return null;
     const columns = gapFeatures.map((f) => average(cellDong, dongs.length, valuesFor(f.key)).map((a) => a.score));
     const dongFeatures = dongs.map((_, k) => columns.map((col) => col[k]));
     const sales = deals.map((d, n) => ({ dong: dealDong[n], perM2: d.amount / d.area, area: d.area, floor: d.floor, year: d.year }));
-    return priceModel(gapFeatures, dongFeatures, sales);
+    // The same model with fewer features, to show what each step explains: the flat alone, then + the 살기 (풍수) features.
+    const only = (keep: (f: Feature) => boolean) => {
+      const js = gapFeatures.map((f, j) => (keep(f) ? j : -1)).filter((j) => j >= 0);
+      return priceModel(js.map((j) => gapFeatures[j]), dongFeatures.map((row) => js.map((j) => row[j])), sales)?.r2 ?? 0;
+    };
+    return { model: priceModel(gapFeatures, dongFeatures, sales), r2Flat: only(() => false), r2Live: only((f) => f.side === "live") };
   }, [fs, mo, cellDong, dongs, deals, dealDong, gapFeatures]); // eslint-disable-line react-hooks/exhaustive-deps
+  const model = fit?.model ?? null;
   const gapMaps = useMemo(() => ({
     live: new Map(model?.dongs.map((d) => [d.dong, d.live]) ?? []),
     actual: new Map(model?.dongs.map((d) => [d.dong, d.actual]) ?? []),
@@ -638,8 +644,25 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
               </>
             )}
 
-            {model && (
+            {model && fit && (
               <>
+                <h2>살기 값은 어떻게 계산했나</h2>
+                <p className={styles.small}>
+                  헤도닉 가격 모델: 집값을 그 집이 가진 조건들의 값으로 나눠 보는 부동산 연구의 흔한 방법이에요. 서울 실거래 {model.deals}건을
+                  조건(풍수 다섯 기준, 한강·남향, 역세권, 학군, 일자리, 면적·층·연식)으로 나눠 각 조건의 값을 구했어요. 살기 값은 그 동의 땅(풍수)은
+                  그대로 두고 역세권·학군·일자리만 서울의 평범한 동 수준으로 낮췄을 때의 가격이에요. 나머지가 사기 값이에요.
+                </p>
+                <h2>오늘의 시장도 풍수에 값을 매길까?</h2>
+                <ul className={styles.list}>
+                  <li>집 자체(면적·층·연식)만으로 <b>{Math.round(fit.r2Flat * 100)}%</b></li>
+                  <li>+ 풍수 땅 조건(다섯 기준, 한강·남향)을 더하면 <b>{Math.round(fit.r2Live * 100)}%</b></li>
+                  <li>+ 역세권·학군·일자리까지 더하면 <b>{Math.round(model.r2 * 100)}%</b></li>
+                </ul>
+                <p className={styles.small}>
+                  서울 아파트 값 차이 중 모델이 설명하는 몫이에요. 풍수 조건만 더해도 {Math.round((fit.r2Live - fit.r2Flat) * 100)}%p가 늘어요.
+                  시장이 아직 값을 쳐주는 풍수: {model.coefficients.filter((c) => c.side === "살기" && c.percent > 0).sort((a, b) => b.percent - a.percent).map((c) => `${c.label} +${c.percent.toFixed(1)}%`).join(", ") || "없음"}.
+                  오히려 깎는 풍수: {model.coefficients.filter((c) => c.side === "살기" && c.percent < 0).sort((a, b) => a.percent - b.percent).map((c) => `${c.label} ${c.percent.toFixed(1)}%`).join(", ") || "없음"}.
+                </p>
                 <h2>모델 (헤도닉) · 거래 {model.deals}건 · 동 {model.dongs.length}곳</h2>
                 <p className={styles.small}>설명력 R² {model.r2.toFixed(2)} · 아래 = 표준편차 1만큼 좋아질 때 가격이 몇 % 바뀌나</p>
                 <ul className={styles.list}>
