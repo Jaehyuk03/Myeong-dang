@@ -114,7 +114,7 @@ export function useHands(enabled: boolean, actions: HandActions, cameraId = "") 
       const size = { width: 640, height: 480 };
       try {
         // The chosen camera; if it is gone (unplugged), any camera.
-        stream = await navigator.mediaDevices.getUserMedia({ video: cameraId ? { ...size, deviceId: { exact: cameraId } } : size })
+        stream = await navigator.mediaDevices.getUserMedia({ video: cameraId ? { ...size, deviceId: { exact: cameraId } } : { ...size, facingMode: "user" } }) // default: the front camera (iPad)
           .catch(() => navigator.mediaDevices.getUserMedia({ video: size }));
       } catch {
         setStatus("no-camera");

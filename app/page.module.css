@@ -599,3 +599,50 @@
   background: #3a3e46;
   border-radius: 3px;
 }
+
+/* Screen ↔ iPad link: a small note bottom right, green while connected. */
+.link {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 30;
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(10, 12, 16, 0.82);
+  font-size: 11px;
+  opacity: 0.7;
+}
+
+.link::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: #c8352e;
+}
+
+.linked::before {
+  background: #3ec46d;
+}
+
+/* iPad: no map; the camera preview sits large in the middle, between the two panels. */
+.ipad .loading {
+  inset: 20px 320px auto;
+  display: block;
+  text-align: center;
+}
+
+.ipad .cam {
+  left: 50%;
+  top: 50%;
+  bottom: auto;
+  width: min(460px, calc(100vw - 640px));
+  transform: translate(-50%, -50%);
+}
+
+.ipad .legend {
+  display: none;
+}
