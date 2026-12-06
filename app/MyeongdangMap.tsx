@@ -4,7 +4,7 @@ import { Canvas } from "@react-three/fiber";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MODERN, computeModern, modernTotal, type Deal, type ModernData, type ModernKey, type ModernScores, type School } from "./capital";
 import { Exploded, type Sheet } from "./Exploded";
-import { Gap, type GapControl, type GapStyle, type HyeolLine, type LayerLook, type LiveFill, type PickMark, type PostShape } from "./Gap";
+import { Gap, type GapControl, type GapStyle, type HyeolLine, type LayerBase, type LayerLook, type LiveFill, type PickMark, type PostShape } from "./Gap";
 import { useHands, type HandActions, type HandStatus, type Point } from "./hands";
 import { useShared, useSync, type Role } from "./sync";
 import { PALETTES } from "./palettes";
@@ -55,6 +55,7 @@ const LAYER_HELP: Record<string, string> = {
 const GAP_STYLES: [GapStyle, string][] = [["volume", "볼륨"], ["columns", "기둥"]];
 const POST_SHAPES: [PostShape, string][] = [["hex", "육각"], ["circle", "원"], ["square", "사각"]];
 const LIVE_FILLS: [LiveFill, string][] = [["none", "색 없음"], ["blue", "청"]];
+const LAYER_BASES: [LayerBase, string][] = [["stack", "땅 위에 쌓기 (분해도)"], ["value", "값 높이 (이전)"]];
 const HYEOL_LINES: [HyeolLine, string][] = [["path", "혈 잇기"], ["ring", "혈 윤곽"], ["levels", "기의 등고선"], ["none", "없음"]];
 const LOOKS: [LayerLook, string][] = [["lines", "흰 선"], ["surface", "반투명 면"], ["points", "점"]];
 const MARKS: [PickMark, string][] = [["fill", "채우기"], ["outline", "굵은 윤곽"], ["beam", "빛기둥"]];
@@ -136,7 +137,8 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   const [hoverSheet, setHoverSheet] = useState<string | null>(null);
   const [gapStyle, setGapStyle] = useShared<GapStyle>(sync, "gapStyle", "volume");
   const [postShape, setPostShape] = useShared<PostShape>(sync, "postShape", "hex");
-  const [liveFill, setLiveFill] = useShared<LiveFill>(sync, "liveFill", "none");
+  const [liveFill, setLiveFill] = useShared<LiveFill>(sync, "liveFill", "blue");
+  const [layerBase, setLayerBase] = useShared<LayerBase>(sync, "layerBase", "stack");
   const [hyeolLine, setHyeolLine] = useShared<HyeolLine>(sync, "hyeolLine", "path");
   const [volumeOpacity, setVolumeOpacity] = useShared(sync, "volumeOpacity", 0.45);
   const [look, setLook] = useShared<LayerLook>(sync, "look", "lines");
@@ -415,8 +417,11 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   const gapMark = (d: { dong: number; actual: number; live: number } | null, twin = false) =>
     d && centres ? {
       dong: d.dong, ...centres.dong[d.dong],
-      label: twin ? `${dongs[d.dong].name} ${eok84(d.actual).toFixed(1)}억` : `${dongs[d.dong].name} ${eok84(d.actual).toFixed(1)}억 · 살기 ${eok84(d.live).toFixed(1)}억`,
+      label: twin ? `${dongs[d.dong].name} ${eok84(d.actual).toFixed(1)}억` : `${dongs[d.dong].name} · 살기 ${eok84(d.live).toFixed(1)}억 + 사기 ${eok84(d.actual - d.live).toFixed(1)}억`,
     } : null;
+  // The share of the price that is 살기: of the picked 동, or the Seoul average. The band between the hands shows it.
+  const liveShare = gapMine ? gapMine.live / gapMine.actual
+    : model?.dongs.length ? model.dongs.reduce((t, d) => t + d.live / d.actual, 0) / model.dongs.length : 0.5;
   const gapList = useMemo(() => [...(model?.dongs ?? [])].sort((a, b) => b.buy / b.actual - a.buy / a.actual), [model]);
   const palette = PALETTES[paletteNo];
 
@@ -462,7 +467,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
           {tab === "gap" ? (
             cellDong && fsTotal && (
               <Gap terrain={terrain} isWater={fs.isWater} cellDong={cellDong} districts={districts} dongs={dongs} hyeol={fs.spot}
-                live={gapMaps.live} actual={gapMaps.actual} style={gapStyle} shape={postShape} look={look} mark={mark} liveFill={liveFill} hyeolLine={hyeolLine} volumeOpacity={volumeOpacity} spread={spread} palette={palette} onSpread={wheelSpread} control={gapControl}
+                live={gapMaps.live} actual={gapMaps.actual} base={layerBase} style={gapStyle} shape={postShape} look={look} mark={mark} liveFill={liveFill} hyeolLine={hyeolLine} volumeOpacity={volumeOpacity} spread={spread} palette={palette} onSpread={wheelSpread} control={gapControl}
                 picked={gapMark(gapMine)} twin={gapMark(gapTwin, true)}
                 onPickCell={(col, row) => {
                   const k = cellDong[Math.min(terrain.rows - 1, Math.max(0, row)) * terrain.cols + Math.min(terrain.cols - 1, Math.max(0, col))];
@@ -505,7 +510,8 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
           <>
             <p className={styles.small}>
               이 가격 중 얼마가 &lsquo;살기&rsquo; 위한 값이고, 얼마가 &lsquo;사기&rsquo; 위한 값인가? 현실 서울, 살기 값 지도(풍수), 실거래가 지도
-              세 장이 땅 위에 겹쳐 있어요. 휠(나중엔 두 손)로 벌리면 살기 값과 실거래가 지도가 각자의 값만큼 솟고, 그 사이 금색이 사기 값이에요. 동을 눌러 보세요.
+              세 장이 땅 위에 겹쳐 있어요. 휠이나 두 손으로 벌리면 세 장이 분해도처럼 떨어지고, 땅과 살기 값 지도 사이(청)가 살기 값,
+              살기 값과 실거래가 지도 사이(금)가 사기 값이에요. 동을 누르면 그 동의 청과 금만 남아요.
               (확대: ctrl + 휠, 트랙패드는 두 손가락 벌리기)
             </p>
             {!model && <p className={styles.small}>{status || "실거래·현대 데이터를 기다리는 중…"}</p>}
@@ -523,6 +529,12 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
                 ))}
               </div>
             )}
+            <h2>Tweak · 레이어 높이</h2>
+            <div className={styles.tabs}>
+              {LAYER_BASES.map(([k, label]) => (
+                <button key={k} className={layerBase === k ? styles.active : ""} onClick={() => setLayerBase(k)}>{label}</button>
+              ))}
+            </div>
             <h2>Tweak · 살기 볼륨 (현실 ↔ 살기 값)</h2>
             <div className={styles.tabs}>
               {LIVE_FILLS.map(([k, label]) => (
@@ -612,7 +624,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
                   실제 <b>{eok84(gapMine.actual).toFixed(1)}억</b> = 살기 {eok84(gapMine.live).toFixed(1)}억 + 사기 {eok84(gapMine.buy).toFixed(1)}억
                 </p>
                 <div className={styles.share}>
-                  <i style={{ width: `${(gapMine.live / gapMine.actual) * 100}%`, background: palette.live }} />
+                  <i style={{ width: `${(gapMine.live / gapMine.actual) * 100}%`, background: palette.blue }} />
                   <i style={{ flex: 1, background: palette.buy }} />
                 </div>
                 <p className={styles.small}>
@@ -753,7 +765,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
               {gapList.map((d) => (
                 <li key={d.dong} className={gapPick === d.dong ? styles.active : ""} onClick={() => setGapPick(d.dong)}>
                   <span>{dongName(d.dong)}</span>
-                  <i><b style={{ width: `${(d.live / d.actual) * 100}%`, background: palette.live }} /><b style={{ flex: 1, background: palette.buy }} /></i>
+                  <i><b style={{ width: `${(d.live / d.actual) * 100}%`, background: palette.blue }} /><b style={{ flex: 1, background: palette.buy }} /></i>
                   <em>{eok84(d.actual).toFixed(1)}억</em>
                 </li>
               ))}
@@ -840,15 +852,24 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
       </>)}
 
       {handsOn && role !== "screen" && (
-        // Camera preview, mirrored like a mirror: the palm centres and the line between them.
+        // Camera preview, mirrored like a mirror: the palm centres and, between them, a band that thickens as the
+        // hands open: 청 (살기) and gold (사기) in the picked 동's (or Seoul's average) proportion.
         <div className={`${styles.cam} ${panelOpen ? "" : styles.camLeft}`}>
           <div className={styles.mirror}>
             <video ref={hands.video} muted playsInline />
             <svg viewBox="0 0 1 1" preserveAspectRatio="none">
-              {hands.view.palms.length === 2 && (
-                <line x1={hands.view.palms[0].x} y1={hands.view.palms[0].y} x2={hands.view.palms[1].x} y2={hands.view.palms[1].y}
-                  stroke={palette.buy} strokeWidth={0.01} />
-              )}
+              {hands.view.palms.length === 2 && (() => {
+                const [a, b] = hands.view.palms;
+                const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+                let ux = (b.y - a.y) / len, uy = -(b.x - a.x) / len; // across the band, pointing up
+                if (uy > 0) { ux = -ux; uy = -uy; }
+                const t = 0.008 + hands.view.spread * 0.16, tb = t * liveShare, tg = t - tb;
+                const band = (off: number, width: number, color: string, glow: number) => (
+                  <line x1={a.x + ux * off} y1={a.y + uy * off} x2={b.x + ux * off} y2={b.y + uy * off}
+                    stroke={color} strokeWidth={width} strokeOpacity={glow} />
+                );
+                return <>{band(-(t - tb) / 2, tb, palette.blue, 0.85)}{band((t - tg) / 2, tg, palette.buy, 0.8)}</>;
+              })()}
               {hands.view.palms.map((p, k) => <circle key={k} cx={p.x} cy={p.y} r={0.025} fill={palette.live} />)}
             </svg>
           </div>
@@ -866,7 +887,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
       <div className={styles.legend}>
         {tab === "gap" ? (
           <>
-            <em><b className={styles.water} style={{ background: palette.live }} /> 살기 값</em>
+            <em><b className={styles.water} style={{ background: palette.blue }} /> 살기 값</em>
             <em><b className={styles.water} style={{ background: palette.buy }} /> 사기 값</em>
             <em><b className={styles.water} style={{ background: palette.mark }} /> 고른 동 · 쌍둥이</em>
           </>

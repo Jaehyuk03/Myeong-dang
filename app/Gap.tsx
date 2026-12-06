@@ -14,14 +14,16 @@ import type { Palette } from "./palettes";
 import { EXAGGERATE, Label } from "./Scene";
 import type { Terrain } from "./terrain";
 
-// 살기 · 사기 view. Three layers of Seoul:
+// 살기 · 사기 view. Three layers of Seoul, like an exploded drawing:
 //   1 현실 서울  — the real ground (terrain). It never moves.
-//   2 살기 값    — each 동 at the height of its 살기 값 (what its land is worth to live on, from 풍수)
-//   3 실거래가   — each 동 at the height of its real price
-// Opening the hands (`spread` 0–1) lifts layers 2 and 3 from the ground towards their values, together:
+//   2 살기 값    — what each 동's land is worth to live on (from 풍수)
+//   3 실거래가   — each 동's real price
+// Opening the hands (`spread` 0–1) pulls the layers apart. With base "stack" (default) they stack on the ground:
+//   layer 2 = ground + spread × 살기 값, layer 3 = layer 2 + spread × 사기 값
+// so the space between 1 and 2 is always spread × 살기 값 (청) and between 2 and 3 always spread × 사기 값 (gold).
+// With base "value" (the earlier version) layers 2 and 3 rise to the height of their values, whatever the ground:
 //   layer 2 = ground + spread × (살기 height − ground), layer 3 = ground + spread × (real-price height − ground)
-// so the gap between 2 and 3 is always spread × 사기 값: the gold volume. Between 1 and 2 lies the 살기 volume
-// (청, or left empty). At spread 0 the three lie on the ground and one line shows 정혈, where 풍수 says 기 gathers.
+// The gold gap is spread × 사기 값 either way. At spread 0 the three lie on the ground and one line shows 정혈.
 // 동 without sales have no value: all three layers stay on the ground there.
 
 export type GapStyle = "volume" | "columns";
@@ -30,6 +32,7 @@ export type LayerLook = "lines" | "surface" | "points";
 export type PickMark = "fill" | "outline" | "beam";
 export type LiveFill = "none" | "blue";
 export type HyeolLine = "ring" | "levels" | "path" | "none";
+export type LayerBase = "stack" | "value";
 
 const STEP = 2; // every 2nd cell (200 m)
 const HEIGHT = 8; // world units for the highest real price
@@ -139,7 +142,7 @@ export type GapControl = {
   pickAt: (x: number, y: number) => void;
 };
 
-export function Gap({ terrain, isWater, cellDong, districts, dongs, hyeol, live, actual, style, shape, look, mark, liveFill, hyeolLine, volumeOpacity, spread, palette, picked, twin, onPickCell, onSpread, control }: {
+export function Gap({ terrain, isWater, cellDong, districts, dongs, hyeol, live, actual, base, style, shape, look, mark, liveFill, hyeolLine, volumeOpacity, spread, palette, picked, twin, onPickCell, onSpread, control }: {
   terrain: Terrain;
   isWater: Uint8Array;
   cellDong: Int16Array;
@@ -148,6 +151,7 @@ export function Gap({ terrain, isWater, cellDong, districts, dongs, hyeol, live,
   hyeol: Float32Array; // 정혈 score per cell
   live: Map<number, number>; // 동 → 살기 값 (만원/m²)
   actual: Map<number, number>; // 동 → real price (만원/m²)
+  base: LayerBase;
   style: GapStyle;
   shape: PostShape;
   look: LayerLook;
@@ -167,7 +171,8 @@ export function Gap({ terrain, isWater, cellDong, districts, dongs, hyeol, live,
   const nc = Math.floor((cols - 1) / STEP) + 1, nr = Math.floor((rows - 1) / STEP) + 1;
   const w = (cols * cellMeters) / 1000, d = (rows * cellMeters) / 1000;
   const { camera, gl, size } = useThree();
-  useEffect(() => { camera.position.set(-6, 22, 30); camera.lookAt(0, 0, 0); }, [camera]);
+  // From the side and a little above, so the space between the layers reads as height.
+  useEffect(() => { camera.position.set(-11, 16, 33); camera.lookAt(0, 2, 0); }, [camera]);
 
   // The wheel opens and closes the layers. A trackpad pinch (ctrl + wheel) still zooms.
   useEffect(() => {
@@ -220,8 +225,11 @@ export function Gap({ terrain, isWater, cellDong, districts, dongs, hyeol, live,
 
   // The three layers' heights at sample k for spread s.
   const groundY = (k: number) => samples.ground[k];
-  const liveY = (k: number, s: number) => samples.hi[k] < 0 ? samples.ground[k] + 0.01 : samples.ground[k] + 0.01 + s * (samples.lo[k] * HEIGHT - samples.ground[k]);
-  const realY = (k: number, s: number) => samples.hi[k] < 0 ? samples.ground[k] + 0.02 : samples.ground[k] + 0.02 + s * (samples.hi[k] * HEIGHT - samples.ground[k]);
+  const stack = base === "stack";
+  const liveY = (k: number, s: number) => samples.hi[k] < 0 ? samples.ground[k] + 0.01
+    : samples.ground[k] + 0.01 + s * (samples.lo[k] * HEIGHT - (stack ? 0 : samples.ground[k]));
+  const realY = (k: number, s: number) => samples.hi[k] < 0 ? samples.ground[k] + 0.02
+    : samples.ground[k] + 0.02 + s * (samples.hi[k] * HEIGHT - (stack ? 0 : samples.ground[k]));
 
   const sampleAt = (x: number, z: number) =>
     Math.min(nr - 1, Math.max(0, Math.round((z / d + 0.5) * (nr - 1)))) * nc + Math.min(nc - 1, Math.max(0, Math.round((x / w + 0.5) * (nc - 1))));
@@ -300,11 +308,12 @@ export function Gap({ terrain, isWater, cellDong, districts, dongs, hyeol, live,
     const outline = (width: number) => new Line2(new LineGeometry(), new LineMaterial({ color: palette.mark, linewidth: width }));
     return { dong: p.dong, k: sampleAt((p.col / (cols - 1) - 0.5) * w, (p.row / (rows - 1) - 0.5) * d), edges, mask: own,
       roof: gridMesh(nc, nr, w, d, near, 1), floor: gridMesh(nc, nr, w, d, near, 1), side: wall(edges.length),
+      base: gridMesh(nc, nr, w, d, near, 1), liveSide: wall(edges.length), // its 살기 piece: ground → layer 2
       upper: outline(j === 0 ? 4 : 3), lower: outline(j === 0 ? 3 : 2), strong: j === 0 };
   }), [picked?.dong, twin?.dong, dongs, samples, palette.mark, nc, nr, w, d]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => marks.forEach((m) => {
     if (!m) return;
-    m.mask.texture.dispose(); m.roof.dispose(); m.floor.dispose(); m.side.dispose();
+    m.mask.texture.dispose(); m.roof.dispose(); m.floor.dispose(); m.side.dispose(); m.base.dispose(); m.liveSide.dispose();
     for (const l of [m.upper, m.lower]) { l.geometry.dispose(); l.material.dispose(); }
   }), [marks]);
   const beams = useRef<(THREE.Mesh | null)[]>([]);
@@ -445,6 +454,8 @@ export function Gap({ terrain, isWater, cellDong, districts, dongs, hyeol, live,
       if (!m) return;
       fill(m.roof, (k) => ry(k) + 0.005); fill(m.floor, (k) => ly(k) + 0.015);
       setWall(m.side, m.edges, (x, z) => surfaceAt(ly, x, z), (x, z) => surfaceAt(ry, x, z));
+      fill(m.base, (k) => groundY(k) + 0.02);
+      setWall(m.liveSide, m.edges, (x, z) => surfaceAt(groundY, x, z), (x, z) => surfaceAt(ly, x, z));
       m.upper.geometry.setPositions(m.edges.flatMap((e, i) => i ? [e.b[0], surfaceAt(ry, ...e.b) + 0.04, e.b[1]]
         : [e.a[0], surfaceAt(ry, ...e.a) + 0.04, e.a[1], e.b[0], surfaceAt(ry, ...e.b) + 0.04, e.b[1]]));
       m.lower.geometry.setPositions(m.edges.flatMap((e, i) => i ? [e.b[0], surfaceAt(ly, ...e.b) + 0.03, e.b[1]]
@@ -455,6 +466,11 @@ export function Gap({ terrain, isWater, cellDong, districts, dongs, hyeol, live,
         beam.position.y = (y0 + y1) / 2; beam.scale.y = y1 - y0;
       }
     });
+    // Leader lines of the exploded drawing: from the ground to layer 3 at Seoul's four far points.
+    const lp = leaders.attributes.position as THREE.BufferAttribute;
+    ends.forEach(([x, z], j) => { lp.setXYZ(j * 2, x, surfaceAt(groundY, x, z), z); lp.setXYZ(j * 2 + 1, x, surfaceAt(ry, x, z) + 0.6, z); });
+    lp.needsUpdate = true; leaders.computeBoundingSphere();
+    leaderLines.current?.computeLineDistances();
     if (columns.current) {
       const r = POST * 0.36;
       posts.forEach((p, j) => {
@@ -470,14 +486,24 @@ export function Gap({ terrain, isWater, cellDong, districts, dongs, hyeol, live,
     }
   };
 
+  // Seoul's far west, east, north and south points: where the leader lines stand. Layer names sit at the west one.
+  const ends = useMemo<[number, number][]>(() => {
+    const pts = border.map((e) => e.a);
+    const pick = (f: (p: [number, number]) => number) => pts.reduce((m, p) => (f(p) < f(m) ? p : m), pts[0]);
+    return [pick((p) => p[0]), pick((p) => -p[0]), pick((p) => p[1]), pick((p) => -p[1])];
+  }, [border]);
+  const leaders = useMemo(() => positions(8), []);
+  const leaderLines = useRef<THREE.LineSegments>(null);
+
   // A little spring, so the layers swing open and settle instead of sliding.
   const cur = useRef(-1), vel = useRef(0);
   const showGap = spread > 0.01;
-  useEffect(() => { cur.current = -1; }, [samples, style, shape, look, mark, marks, liveFill, gold, showGap]); // re-place after new data, a tweak or a pick
+  useEffect(() => { cur.current = -1; }, [samples, style, shape, look, mark, marks, liveFill, gold, showGap, base]); // re-place after new data, a tweak or a pick
   useFrame(() => {
     if (cur.current < 0) { cur.current = spread; vel.current = 0; place(spread); return; }
     if (Math.abs(spread - cur.current) < 0.0005 && Math.abs(vel.current) < 0.0005) return;
-    vel.current = vel.current * 0.8 + (spread - cur.current) * 0.06;
+    const closing = spread < cur.current; // letting go: a quicker, bouncier spring pulls the layers back together
+    vel.current = vel.current * (closing ? 0.74 : 0.8) + (spread - cur.current) * (closing ? 0.1 : 0.06);
     cur.current += vel.current;
     place(Math.max(0, cur.current));
   });
@@ -551,19 +577,23 @@ export function Gap({ terrain, isWater, cellDong, districts, dongs, hyeol, live,
     return new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: palette.mark }));
   }, [picked, twin, palette, spread, samples]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Layer names above Seoul's north end, clear of the side panels.
-  const north = useMemo(() => border.reduce((m, e) => (e.a[1] < m.a[1] ? e : m), border[0]), [border]);
-  const name = (text: string, y: number) => (
-    <Label text={text} position={[north.a[0], y, north.a[1] - 0.8]} size={0.45} color={palette.ink} bg="rgba(0,0,0,0)" />
+  // Layer names beside Seoul's west end, each at its own layer's height (at the spread the hands ask for).
+  const west = ends[0];
+  const name = (text: string, y: number, color: string) => (
+    <Label text={text} position={[west[0] - 2.4, y, west[1]]} size={0.7} color={color} bg="rgba(0,0,0,0)" />
   );
+  const westY = (y: (k: number, s: number) => number) => surfaceAt((k) => y(k, spread), west[0], west[1]);
   const postGeometry = shape === "hex" ? <cylinderGeometry args={[1, 1, 1, 6]} />
     : shape === "circle" ? <cylinderGeometry args={[1, 1, 1, 24]} /> : <boxGeometry args={[1.6, 1, 1.6]} />;
-  const volume = (color: string, opacity: number, cut?: THREE.Texture) => (
-    <meshLambertMaterial color={color} transparent opacity={opacity} side={THREE.DoubleSide} depthWrite={false}
+  // 금 (사기) glows a little; 청 (살기) is matte and denser, so the two read as different stuff.
+  const volume = (color: string, opacity: number, cut?: THREE.Texture, glow = 0) => (
+    <meshLambertMaterial color={color} emissive={color} emissiveIntensity={glow} transparent opacity={opacity} side={THREE.DoubleSide} depthWrite={false}
       alphaMap={cut ?? null} alphaTest={cut ? 0.5 * opacity : 0} />
   );
-  const redVolume = mark === "fill" && style === "volume";
-  const goldCut = redVolume ? goldMask.texture : mask.texture;
+  const focus = mark === "fill" && style === "volume" && !!picked; // the picked 동 stands out, the rest steps back
+  const goldCut = focus ? goldMask.texture : mask.texture;
+  const dim = focus && showGap ? 0.35 : 1;
+  const blueOpacity = Math.min(0.85, volumeOpacity * 1.5) * dim, goldOpacity = volumeOpacity * dim;
   return (
     <>
       <color attach="background" args={[palette.bg]} />
@@ -591,17 +621,17 @@ export function Gap({ terrain, isWater, cellDong, districts, dongs, hyeol, live,
       {/* Between 1 and 2: the 살기 volume (청), if shown */}
       {showGap && liveFill === "blue" && (
         <>
-          <mesh geometry={blue.roof}>{volume(palette.blue, volumeOpacity * 0.8, mask.texture)}</mesh>
-          <mesh geometry={blue.side}>{volume(palette.blue, volumeOpacity * 0.8)}</mesh>
+          <mesh geometry={blue.roof}>{volume(palette.blue, blueOpacity, goldCut)}</mesh>
+          <mesh geometry={blue.side}>{volume(palette.blue, blueOpacity)}</mesh>
         </>
       )}
 
       {/* Between 2 and 3: the gold volume, 사기 값 */}
       {showGap && style === "volume" && (
         <>
-          <mesh geometry={gold.roof}>{volume(palette.buy, volumeOpacity, goldCut)}</mesh>
-          <mesh geometry={gold.floor}>{volume(palette.buy, volumeOpacity, goldCut)}</mesh>
-          <mesh geometry={gold.side}>{volume(palette.buy, volumeOpacity)}</mesh>
+          <mesh geometry={gold.roof}>{volume(palette.buy, goldOpacity, goldCut, 0.35)}</mesh>
+          <mesh geometry={gold.floor}>{volume(palette.buy, goldOpacity, goldCut, 0.35)}</mesh>
+          <mesh geometry={gold.side}>{volume(palette.buy, goldOpacity, undefined, 0.35)}</mesh>
         </>
       )}
       {showGap && style === "columns" && (
@@ -623,15 +653,17 @@ export function Gap({ terrain, isWater, cellDong, districts, dongs, hyeol, live,
       {/* The picked 동 and its twin */}
       {marks.map((m, j) => m && (
         <group key={`${j}-${m.dong}`}>
-          {mark === "fill" && (
+          {mark === "fill" && !(focus && showGap) && (
+            <mesh geometry={m.roof}>{volume(palette.mark, Math.min(0.9, volumeOpacity + (m.strong ? 0.25 : 0.05)), m.mask.texture)}</mesh>
+          )}
+          {focus && showGap && (
+            // The picked 동 on its own: 청 from the ground to layer 2 (살기), gold from layer 2 to layer 3 (사기).
             <>
-              <mesh geometry={m.roof}>{volume(palette.mark, Math.min(0.9, volumeOpacity + (m.strong ? 0.25 : 0.05)), m.mask.texture)}</mesh>
-              {redVolume && showGap && (
-                <>
-                  <mesh geometry={m.floor}>{volume(palette.mark, Math.min(0.9, volumeOpacity + (m.strong ? 0.25 : 0.05)), m.mask.texture)}</mesh>
-                  <mesh geometry={m.side}>{volume(palette.mark, Math.min(0.9, volumeOpacity + (m.strong ? 0.25 : 0.05)))}</mesh>
-                </>
-              )}
+              <mesh geometry={m.base}>{volume(palette.blue, m.strong ? 0.9 : 0.7, m.mask.texture)}</mesh>
+              <mesh geometry={m.floor}>{volume(palette.blue, m.strong ? 0.9 : 0.7, m.mask.texture)}</mesh>
+              <mesh geometry={m.liveSide}>{volume(palette.blue, m.strong ? 0.9 : 0.7)}</mesh>
+              <mesh geometry={m.roof}>{volume(palette.buy, m.strong ? 0.8 : 0.6, m.mask.texture, 0.5)}</mesh>
+              <mesh geometry={m.side}>{volume(palette.buy, m.strong ? 0.8 : 0.6, undefined, 0.5)}</mesh>
             </>
           )}
           <primitive object={m.upper} />
@@ -645,14 +677,26 @@ export function Gap({ terrain, isWater, cellDong, districts, dongs, hyeol, live,
         </group>
       ))}
 
-      {name("현실 서울", surfaceAt(groundY, ...north.a) + 0.3)}
-      {name("살기 값", surfaceAt(groundY, ...north.a) + 0.3 + spread * 1.4)}
-      {name("실거래가", surfaceAt(groundY, ...north.a) + 0.3 + spread * 2.8)}
+      {/* The exploded drawing: dashed leader lines and a name beside each layer */}
+      <lineSegments ref={leaderLines} geometry={leaders}>
+        <lineDashedMaterial color={palette.ink} dashSize={0.2} gapSize={0.14} transparent opacity={0.8} />
+      </lineSegments>
+      {(() => {
+        // Each name at its layer's height, but never closer than SPACE to the one below, so they don't overlap.
+        const SPACE = 1.1 * spread;
+        const y1 = surfaceAt(groundY, west[0], west[1]) + 0.2;
+        const y2 = Math.max(westY(liveY) + 0.2, y1 + SPACE), y3 = Math.max(westY(realY) + 0.45, y2 + SPACE);
+        return <>
+          {name("현실 서울", y1, palette.ink)}
+          {showGap && name("살기 값 · 풍수로 계산", y2, palette.blue)}
+          {showGap && name("실거래가 = 살기 + 사기", y3, palette.buy)}
+        </>;
+      })()}
 
       {arc && <primitive object={arc} />}
       {picked && <Label text={picked.label} position={onReal(picked, mark === "beam" ? BEAM + 0.5 : 0.9)} size={0.5} color={palette.bg} bg={palette.mark} />}
       {twin && <Label text={twin.label} position={onReal(twin, mark === "beam" ? BEAM + 0.3 : 0.7)} size={0.42} color={palette.bg} bg={palette.mark} />}
-      <OrbitControls makeDefault target={[0, 0, 0]} />
+      <OrbitControls makeDefault target={[0, 2, 0]} />
     </>
   );
 }

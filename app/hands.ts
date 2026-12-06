@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from "react";
 //   two pinching hands  → the change in distance zooms (apart = closer)
 //   one hand            → a cursor at the base of the index finger; pinching picks the 동 under it
 // Each hand is read as open, fist or pinch; the two hands act only when they show the same shape.
-//   no hands            → after IDLE_MS the layers close (spread eases back to 0)
+//   no hands            → after IDLE_MS the layers snap back together (spread goes back to 0)
 // Pictures are mirrored, so moving your right hand moves things to the right.
 // Any camera the browser sees works, including an Intel RealSense (its RGB camera shows up as a webcam).
 
@@ -41,9 +41,10 @@ async function loadLandmarker() {
   }
   throw new Error("no hand model");
 }
-const IDLE_MS = 2000; // no hands this long → close the layers
+const IDLE_MS = 700; // no hands this long → the layers snap back together (the screen's spring makes them bounce)
 const FOLLOW = 0.25; // how fast spread follows the hands (0–1 per frame); lower = smoother, slower
-const CLOSE = 0.04; // how fast the layers close when nobody is there
+const CLOSE = 0.2; // how fast the layers close once you let go
+const PULL = 1.4; // > 1: the first part of opening takes more effort, like pulling apart something that holds together
 const TURN = 0.5; // map turn per degree the hands are turned (left/right, kept small)
 const LIFT = 3; // view tilt in radians per camera height the hands move up or down
 const STILL_TURN = 0.15, STILL_LIFT = 0.0015; // smaller changes per frame (degrees; share of the camera height) are hand shake
@@ -157,7 +158,7 @@ export function useHands(enabled: boolean, actions: HandActions, cameraId = "") 
           if (same === "open") {
             // Open hands: the spread, and only the spread.
             const { closed, open } = cal.current;
-            spread += (Math.min(1, Math.max(0, (d - closed) / (open - closed))) - spread) * FOLLOW;
+            spread += (Math.min(1, Math.max(0, (d - closed) / (open - closed))) ** PULL - spread) * FOLLOW;
             mode = "벌리기";
           } else if (same === "fist" && now - pairSince > FIST_HOLD) {
             // Fists: turn and tilt the view by how much the fists' angle and height changed since the last frame
