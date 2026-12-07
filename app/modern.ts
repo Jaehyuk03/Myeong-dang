@@ -54,10 +54,14 @@ function insideRing(x: number, y: number, ring: [number, number][]) {
   return inside;
 }
 
-// --- Street map picture -----------------------------------------------------------
+// --- Street map and satellite pictures -------------------------------------------------
+//   "streets":   OpenStreetMap tiles, darkened to suit the dark map
+//   "satellite": 브이월드 satellite photos, through /api/satellite (the key stays on the server)
 const ZOOM = 13;
 const TILE = 256;
-const tileUrl = (x: number, y: number) => `https://tile.openstreetmap.org/${ZOOM}/${x}/${y}.png`;
+export type MapKind = "streets" | "satellite";
+const tileUrl = (kind: MapKind, x: number, y: number) =>
+  kind === "streets" ? `https://tile.openstreetmap.org/${ZOOM}/${x}/${y}.png` : `/api/satellite/${ZOOM}/${x}/${y}`;
 
 function toPixel(lon: number, lat: number) {
   const size = TILE * 2 ** ZOOM;
@@ -66,7 +70,7 @@ function toPixel(lon: number, lat: number) {
 }
 
 // Returns the stitched map as a canvas, and one texture coordinate (u, v) per grid cell.
-export async function loadStreetMap(t: Terrain) {
+export async function loadStreetMap(t: Terrain, kind: MapKind = "streets") {
   const b = t.bounds;
   const tl = toPixel(b.west, b.north), br = toPixel(b.east, b.south);
   const tx0 = Math.floor(tl.x / TILE), ty0 = Math.floor(tl.y / TILE);
@@ -75,7 +79,7 @@ export async function loadStreetMap(t: Terrain) {
   canvas.width = (tx1 - tx0 + 1) * TILE;
   canvas.height = (ty1 - ty0 + 1) * TILE;
   const ctx = canvas.getContext("2d")!;
-  ctx.filter = "invert(1) hue-rotate(180deg) brightness(0.95) contrast(1.1)"; // light map → dark map
+  if (kind === "streets") ctx.filter = "invert(1) hue-rotate(180deg) brightness(0.95) contrast(1.1)"; // light map → dark map
   const jobs: Promise<void>[] = [];
   for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
     jobs.push(
@@ -84,7 +88,7 @@ export async function loadStreetMap(t: Terrain) {
         img.crossOrigin = "anonymous";
         img.onload = () => { ctx.drawImage(img, (tx - tx0) * TILE, (ty - ty0) * TILE); resolve(); };
         img.onerror = () => resolve(); // a missing tile just stays dark
-        img.src = tileUrl(tx, ty);
+        img.src = tileUrl(kind, tx, ty);
       }),
     );
   }

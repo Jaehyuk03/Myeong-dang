@@ -4,7 +4,8 @@ import { FilesetResolver, HandLandmarker, type NormalizedLandmark } from "@media
 import { useEffect, useRef, useState } from "react";
 
 // Webcam hands → the map. MediaPipe Hand Landmarker runs in the browser, no server. Each camera frame:
-//   two open hands      → the distance between the palms sets the spread (closed 0 … open 1); nothing else moves
+//   two open hands      → the distance between the palms sets the spread (closed 0 … open 1); nothing else moves.
+//                         axis "vertical": only the up–down distance counts (one hand over the other, pulled apart)
 //   two fists           → grab the map: raising both tilts the view to the side (the relief), lowering looks down;
 //                         turning them like a steering wheel turns the map a little (both follow the change, so
 //                         still fists keep the map still)
@@ -56,6 +57,7 @@ const REACH = 0.7; // the cursor crosses the whole screen when the hand crosses 
 const SAVED = "myeongdang-hands";
 
 export type HandStatus = "off" | "loading" | "running" | "no-camera" | "error";
+export type SpreadAxis = "any" | "vertical"; // which distance between the palms opens the layers
 export type Calibration = { closed: number; open: number }; // palm distance, as a share of the camera width
 export type Point = { x: number; y: number }; // 0–1, mirrored
 export type HandView = { palms: Point[]; pinching: boolean[]; distance: number | null; spread: number; mode: string };
@@ -87,17 +89,20 @@ function shapeOf(hand: NormalizedLandmark[], was: Shape | undefined): Shape {
   return curled >= (was === "fist" ? 2 : 3) ? "fist" : "open";
 }
 
-function loadCalibration(): Calibration {
+// Each way of spreading keeps its own calibration: side by side the palms travel further than one over the other.
+const savedKey = (axis: SpreadAxis) => (axis === "vertical" ? SAVED + "-vertical" : SAVED);
+const startCalibration = (axis: SpreadAxis): Calibration => (axis === "vertical" ? { closed: 0.08, open: 0.6 } : { closed: 0.15, open: 0.75 });
+function loadCalibration(axis: SpreadAxis): Calibration {
   try {
-    const saved = JSON.parse(localStorage.getItem(SAVED) ?? "");
+    const saved = JSON.parse(localStorage.getItem(savedKey(axis)) ?? "");
     if (saved.open > saved.closed) return saved;
   } catch {}
-  return { closed: 0.15, open: 0.75 };
+  return startCalibration(axis);
 }
 
 export type Camera = { id: string; label: string };
 
-export function useHands(enabled: boolean, actions: HandActions, cameraId = "") {
+export function useHands(enabled: boolean, actions: HandActions, cameraId = "", axis: SpreadAxis = "any") {
   const video = useRef<HTMLVideoElement>(null);
   const [status, setStatus] = useState<HandStatus>("off");
   const [view, setView] = useState<HandView>({ palms: [], pinching: [], distance: null, spread: 0, mode: "" });
@@ -105,7 +110,9 @@ export function useHands(enabled: boolean, actions: HandActions, cameraId = "") 
   const [cameras, setCameras] = useState<Camera[]>([]);
   const cal = useRef(calibration), distance = useRef<number | null>(null), act = useRef(actions);
   useEffect(() => { act.current = actions; }, [actions]);
-  useEffect(() => { const c = loadCalibration(); cal.current = c; setCalibration(c); }, []);
+  const axisRef = useRef(axis);
+  useEffect(() => { axisRef.current = axis; }, [axis]);
+  useEffect(() => { const c = loadCalibration(axis); cal.current = c; setCalibration(c); }, [axis]);
 
   useEffect(() => {
     if (!enabled) { setStatus("off"); return; }
@@ -151,7 +158,7 @@ export function useHands(enabled: boolean, actions: HandActions, cameraId = "") 
         let d: number | null = null, mode = "";
 
         if (palms.length === 2) {
-          d = gap(palms[0], palms[1]);
+          d = axisRef.current === "vertical" ? Math.abs(palms[0].y - palms[1].y) : gap(palms[0], palms[1]);
           lastSeen = now;
           const same = shapes[0] === shapes[1] ? shapes[0] : "";
           if (same !== pair) { pair = same; pairSince = now; steady = null; zoomFrom = null; } // a new gesture starts fresh
@@ -227,7 +234,7 @@ export function useHands(enabled: boolean, actions: HandActions, cameraId = "") 
     if (next.open - next.closed < 0.05) return false; // too close together to tell apart
     cal.current = next;
     setCalibration(next);
-    localStorage.setItem(SAVED, JSON.stringify(next));
+    localStorage.setItem(savedKey(axisRef.current), JSON.stringify(next));
     return true;
   };
 

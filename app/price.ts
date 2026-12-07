@@ -12,6 +12,11 @@
 //   살기 값 = the price the model gives this 동's land if its 사기 features were as plain as a
 //            plain 동 in Seoul (the lowest 10% of the 동 with sales).
 //   사기 값 = the real (like-for-like) price − 살기 값: the 사기 features and everything unexplained.
+//
+// For the layer stack, each price is also split into parts that add up exactly:
+//   real price = base + Σ 살기 parts (살기 값) + Σ 사기 parts + other (사기 값)
+//   base  = what a 동 of average land and plain 사기 would cost (the same for every 동)
+//   parts = what each feature adds or takes away, in money; other = what the model cannot explain
 
 export type Feature = { key: string; label: string; side: "live" | "buy" };
 
@@ -22,16 +27,29 @@ export type DongPrice = {
   live: number; // 살기 값, 만원/m²
   buy: number; // 사기 값 = actual − live (0 when the 동 costs less than its land alone)
   liveScore: number; // the 살기 features' own part (log): what the land itself does to the price
+  parts: number[]; // per feature (same order as `features`), in money; 살기 parts sum to live − base, 사기 parts + other to buy
+  other: number; // the part of 사기 값 the features do not explain (can be below 0)
 };
 
 export type PriceModel = {
   dongs: DongPrice[];
+  base: number; // see above, same unit as actual
+  features: Feature[];
   r2: number; // how much of the price differences the features explain (0–1)
   deals: number;
   coefficients: { label: string; side: string; percent: number }[]; // % price change for one standard deviation more
 };
 
 const PLAIN = 0.1; // "plain" 사기 = the 10th percentile of the 동 with sales
+
+// Log parts → money. Each part alone: from × (e^part − 1). What they do together (and any cap) is shared out by size,
+// so the money parts add up to exactly `total`.
+function money(total: number, from: number, logs: number[]) {
+  const own = logs.map((p) => from * (Math.exp(p) - 1));
+  const size = own.reduce((t, m) => t + Math.abs(m), 0);
+  const rest = total - own.reduce((t, m) => t + m, 0);
+  return own.map((m) => (size ? m + (rest * Math.abs(m)) / size : 0));
+}
 
 // Solve (XᵀX + λI) b = Xᵀy by Gaussian elimination. λ keeps the answer steady when features move together.
 function ridge(X: number[][], y: number[], lambda: number) {
@@ -98,6 +116,8 @@ export function priceModel(
     return vals[k];
   });
 
+  const logBase = yMean + features.reduce((t, f, j) => t + (f.side === "buy" ? b[j] * plain[j] : 0), 0);
+  const base = Math.exp(logBase);
   const dongs: DongPrice[] = [];
   for (const d of soldDongs) {
     const own = used.map((s, r) => ({ s, r })).filter(({ s }) => s.dong === d);
@@ -110,12 +130,20 @@ export function priceModel(
       else logLive += b[j] * plain[j];
     });
     const live = Math.min(Math.exp(logLive), actual);
-    dongs.push({ dong: d, deals: own.length, actual, live, buy: actual - live, liveScore });
+    // 살기 parts: from the base to 살기 값. 사기 parts: from 살기 값 to what the 사기 features predict; the rest is "other".
+    const liveLogs = features.map((f, j) => (f.side === "live" ? b[j] * z(j, dongFeatures[d][j]) : 0));
+    const buyLogs = features.map((f, j) => (f.side === "buy" ? b[j] * (z(j, dongFeatures[d][j]) - plain[j]) : 0));
+    const explained = live * (Math.exp(buyLogs.reduce((t, x) => t + x, 0)) - 1);
+    const liveMoney = money(live - base, base, liveLogs), buyMoney = money(explained, live, buyLogs);
+    const parts = features.map((f, j) => (f.side === "live" ? liveMoney[j] : buyMoney[j]));
+    dongs.push({ dong: d, deals: own.length, actual, live, buy: actual - live, liveScore, parts, other: actual - live - explained });
   }
 
   const pct = (x: number) => (Math.exp(x) - 1) * 100;
   return {
     dongs,
+    base,
+    features,
     r2: 1 - ssRes / ssTot,
     deals: used.length,
     coefficients: [

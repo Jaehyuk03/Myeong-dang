@@ -82,6 +82,12 @@ const FEATURES: Feature[] = [
 // role: "solo" = /nyc or /london alone; "screen" = the map only; "ipad" = the panel only.
 // On the screen and the iPad, MyeongdangMap hands in the shared spread, pick and city (so they follow the relay and the hands).
 type Shared<T> = React.Dispatch<React.SetStateAction<T>>;
+// The screen of the show: the left wall, 1920 × 602. The map keeps that shape, as large as the window allows, black around it.
+export const SCREEN_FRAME: React.CSSProperties = {
+  position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)",
+  width: "min(100vw, calc(100vh * 1920 / 602))", height: "auto", aspectRatio: "1920 / 602",
+};
+
 export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, onSpread, pick: sharedPick, onPick, onCity, control, link }: {
   city: CityKey;
   role?: Role;
@@ -214,7 +220,7 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
       {role === "ipad" ? (
         <p className={styles.loading}>{error || status || `지도는 스크린에 보여요 (${city.name}).`}</p>
       ) : terrain && fs && cellArea ? (
-        <Canvas dpr={[1, 2]} camera={{ position: [0, 22, 28], fov: 45 }}>
+        <Canvas dpr={[1, 2]} camera={{ position: [0, 22, 28], fov: 45 }} style={role === "screen" ? SCREEN_FRAME : undefined}>
           <color attach="background" args={[palette.bg]} />
           <Gap terrain={terrain} isWater={fs.isWater} cellDong={cellArea} districts={areas} dongs={areas} hyeol={fs.spot}
             live={gapMaps.live} actual={gapMaps.actual} base="stack" style="volume" shape="hex" look="lines" mark="fill"

@@ -1,0 +1,365 @@
+"use client";
+
+import { OrbitControls } from "@react-three/drei";
+import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
+import { useEffect, useMemo, useRef, useState } from "react";
+import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import type { GapControl } from "./Gap";
+import { groundGeometry } from "./Layers";
+import type { District } from "./modern";
+import type { Palette } from "./palettes";
+import type { PriceModel } from "./price";
+import type { Terrain } from "./terrain";
+
+// 블록 (해결안): the price of every 동 as a stacked bar standing on the map.
+//
+//   hands together → the blocks lie flat on the ground: the three layers overlap
+//   hands apart    → each 동 raises a 살기 block (below) and a 사기 block (above), a little apart.
+//                    Block height = money, on one scale for the whole city, so fully open shows the real ratio.
+//   a picked 동    → its column breaks into its parts, which fly out to the right as a waterfall:
+//                    기본 땅값 + six 살기 parts = 살기 값, four 사기 parts + 설명 안 되는 몫 = 사기 값, then 실거래가.
+//
+// Only the ground (layer 1) has relief; the blocks stand on a flat floor just above it.
+
+const WIDTH = 30; // world units across the longer side of the city
+const RELIEF = 1.6; // world units for the highest ground
+const FLOOR = RELIEF + 0.08; // where the blocks stand
+const HEIGHT = 10; // world units for the highest real price
+const GAP = 0.35; // world units between the 살기 block and the 사기 block, fully open
+const SHRINK = 0.86; // each 동 a little smaller than its border, so neighbours read as separate bars
+const PIECE = 1.5; // world units across one piece of the waterfall
+const STEP = 2.0; // world units from one piece to the next
+const SHOW = 11; // world units for the picked 동's whole price in the waterfall
+
+type Ring = [number, number][];
+type Piece = { label: string; value: number; tone: "live" | "buy" | "other"; sum?: boolean };
+
+const smooth = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
+
+export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread, onSpread, palette, picked, onPick, groundMap, areaName, control }: {
+  terrain: Terrain;
+  isWater: Uint8Array;
+  cellArea: Int16Array;
+  areas: District[];
+  model: PriceModel;
+  money: (x: number) => string; // model unit → text ("12.3억", "$1.2M")
+  spread: number;
+  onSpread: (delta: number) => void; // mouse wheel, standing in for the hands
+  palette: Palette;
+  picked: number | null;
+  onPick: (area: number | null) => void;
+  groundMap?: { canvas: HTMLCanvasElement; uv: Float32Array } | null; // satellite photo for the ground
+  areaName: (k: number) => string;
+  control?: React.RefObject<GapControl | null>;
+}) {
+  const { cols, rows, bounds } = terrain;
+  const scale = WIDTH / Math.max(cols, rows);
+  const W = cols * scale, D = rows * scale;
+  const { camera, gl } = useThree();
+  const orbit = useThree((s) => s.controls) as unknown as { target: THREE.Vector3; update: () => void } | null;
+
+  // The wheel opens and closes. A trackpad pinch (ctrl + wheel) still zooms.
+  useEffect(() => {
+    const el = gl.domElement.parentElement;
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      if (e.ctrlKey) return;
+      e.preventDefault(); e.stopPropagation();
+      onSpread(e.deltaY);
+    };
+    el.addEventListener("wheel", wheel, { capture: true, passive: false });
+    return () => el.removeEventListener("wheel", wheel, { capture: true });
+  }, [gl, onSpread]);
+  // Low and close: the screen is a wide band (1920 × 602), so the city fills its height.
+  useEffect(() => { camera.position.set(-1, 13, 21); camera.lookAt(0, 3, 0); }, [camera]);
+
+  const toWorld = (lon: number, lat: number): [number, number] =>
+    [((lon - bounds.west) / (bounds.east - bounds.west) - 0.5) * W, ((bounds.north - lat) / (bounds.north - bounds.south) - 0.5) * D];
+  const top = useMemo(() => Math.max(...model.dongs.map((d) => d.actual)), [model]);
+  const byArea = useMemo(() => new Map(model.dongs.map((d) => [d.dong, d])), [model]);
+
+  // A 동's border as a flat shape, shrunk about its middle. Shape y = −world z (it is turned flat below).
+  const shapeOf = (k: number, size?: number) => {
+    const pts = (areas[k].ring as Ring).map(([lon, lat]) => toWorld(lon, lat));
+    let cx = 0, cz = 0, minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const [x, z] of pts) { cx += x; cz += z; minX = Math.min(minX, x); maxX = Math.max(maxX, x); minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z); }
+    cx /= pts.length; cz /= pts.length;
+    const across = Math.max(maxX - minX, maxZ - minZ) || 1;
+    // With `size`: centred on 0 and `size` across (for the waterfall). Without: in place, shrunk.
+    const f = size ? size / across : SHRINK;
+    const shape = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(size ? (x - cx) * f : cx + (x - cx) * f, -(size ? (z - cz) * f : cz + (z - cz) * f))));
+    return { shape, centre: [cx, cz] as [number, number], across: across * SHRINK };
+  };
+  // A prism 0 → 1 high, standing up.
+  const prism = (shape: THREE.Shape) => {
+    const g = new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false });
+    g.rotateX(-Math.PI / 2);
+    return g;
+  };
+
+  // ---- All blocks as one mesh. Heights are built at full open; the mesh is squashed by the spread. ----
+  const blocks = useMemo(() => {
+    const parts: THREE.BufferGeometry[] = [];
+    const outline: number[] = [];
+    for (const d of model.dongs) {
+      if (!areas[d.dong]) continue;
+      const { shape } = shapeOf(d.dong);
+      const hl = (d.live / top) * HEIGHT, hb = (d.buy / top) * HEIGHT;
+      const add = (h: number, y0: number, side: number) => {
+        const g = prism(shape);
+        g.scale(1, Math.max(0.001, h), 1); g.translate(0, y0, 0);
+        const n = g.attributes.position.count;
+        g.setAttribute("dong", new THREE.BufferAttribute(new Float32Array(n).fill(d.dong), 1));
+        g.setAttribute("side", new THREE.BufferAttribute(new Float32Array(n).fill(side), 1));
+        g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+        parts.push(g);
+        // The top edge of the block, as lines
+        const ring = shape.getPoints();
+        for (let j = 0; j < ring.length; j++) {
+          const a = ring[j], b = ring[(j + 1) % ring.length];
+          outline.push(a.x, y0 + h, -a.y, b.x, y0 + h, -b.y);
+        }
+      };
+      add(hl, 0, 0);
+      if (hb > 0.01) add(hb, hl + GAP, 1);
+    }
+    const mesh = mergeGeometries(parts) ?? new THREE.BufferGeometry();
+    parts.forEach((g) => g.dispose());
+    const lines = new THREE.BufferGeometry();
+    lines.setAttribute("position", new THREE.BufferAttribute(new Float32Array(outline), 3));
+    return { mesh, lines };
+  }, [model, areas, top, W, D]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { blocks.mesh.dispose(); blocks.lines.dispose(); }, [blocks]);
+
+  // Colours: 살기 = palette.live, 사기 = palette.buy. With a 동 picked, the others fade back.
+  useEffect(() => {
+    const dong = blocks.mesh.attributes.dong as THREE.BufferAttribute, side = blocks.mesh.attributes.side as THREE.BufferAttribute;
+    const color = blocks.mesh.attributes.color as THREE.BufferAttribute;
+    const live = new THREE.Color(palette.live), buy = new THREE.Color(palette.buy), bg = new THREE.Color(palette.bg);
+    const c = new THREE.Color();
+    for (let i = 0; i < color.count; i++) {
+      c.copy(side.getX(i) ? buy : live);
+      if (picked != null) c.lerp(bg, dong.getX(i) === picked ? 0.85 : 0.6);
+      color.setXYZ(i, c.r, c.g, c.b);
+    }
+    color.needsUpdate = true;
+  }, [blocks, palette, picked]);
+
+  // ---- The ground: real terrain (satellite photo when it is on) ----------------------------
+  const ground = useMemo(() => groundGeometry(terrain, cellArea, isWater, W, D, RELIEF, palette, groundMap), [terrain, cellArea, isWater, W, D, palette, groundMap]);
+  const groundTexture = useMemo(() => {
+    if (!groundMap) return null;
+    const t = new THREE.CanvasTexture(groundMap.canvas);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 8;
+    return t;
+  }, [groundMap]);
+  useEffect(() => () => { ground.dispose(); groundTexture?.dispose(); }, [ground, groundTexture]);
+
+  // ---- The picked 동, taken apart -------------------------------------------------------
+  const east = useMemo(() => Math.max(...areas.flatMap((a) => (a.ring as Ring).map(([lon, lat]) => toWorld(lon, lat)[0]))), [areas, W, D]); // eslint-disable-line react-hooks/exhaustive-deps
+  const mine = picked != null ? byArea.get(picked) ?? null : null;
+  const pieces = useMemo(() => {
+    if (!mine) return null;
+    const list: Piece[] = [{ label: "기본 땅값", value: model.base, tone: "live" }];
+    model.features.forEach((f, j) => { if (f.side === "live") list.push({ label: f.label, value: mine.parts[j], tone: "live" }); });
+    model.features.forEach((f, j) => { if (f.side === "buy") list.push({ label: f.label, value: mine.parts[j], tone: "buy" }); });
+    list.push({ label: "설명 안 되는 몫", value: mine.other, tone: "other" });
+    // Waterfall: each piece starts where the one before ended. 사기 pieces sit one GAP higher, like the blocks.
+    let sum = 0, high = mine.actual, slot = 0;
+    const laid = list.map((p, i) => {
+      const from = Math.min(sum, sum + p.value), to = Math.max(sum, sum + p.value);
+      sum += p.value; high = Math.max(high, sum);
+      if (i && p.tone === "buy" && list[i - 1].tone === "live") slot += 0.6; // a little space between 살기 and 사기
+      return { ...p, from, to, lift: p.tone === "live" ? 0 : 1, slot: slot++ };
+    });
+    // Last, the whole price as one bar: 살기 값 below, 사기 값 above
+    slot += 0.6;
+    laid.push({ label: "살기 값", value: mine.live, tone: "live", sum: true, from: 0, to: mine.live, lift: 0, slot });
+    laid.push({ label: "실거래가", value: mine.actual, tone: "buy", sum: true, from: mine.live, to: mine.actual, lift: 1, slot });
+    const middle = (tone: string) => { const s = laid.filter((p) => !p.sum && (p.tone === tone || (tone === "buy" && p.tone === "other"))).map((p) => p.slot); return (Math.min(...s) + Math.max(...s)) / 2; };
+    return { laid, high, middles: [middle("live"), middle("buy")], ...shapeOf(mine.dong), piece: prism(shapeOf(mine.dong, PIECE).shape) };
+  }, [mine, model, areas, W, D]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => pieces?.piece.dispose(), [pieces]);
+
+  // ---- Motion -------------------------------------------------------------------------
+  const open = useRef(0); // eased spread: no overshoot, so fully open is the real ratio
+  const apart = useRef(0); // 0 = the pieces sit in their 동, 1 = they stand in the waterfall
+  const glide = useRef(0); // frames left to move the view after a pick (after that, the hands and mouse own the view)
+  useEffect(() => { apart.current = 0; glide.current = 120; }, [picked]);
+  const blockMesh = useRef<THREE.Mesh>(null), blockLines = useRef<THREE.LineSegments>(null);
+  const pieceMeshes = useRef<(THREE.Mesh | null)[]>([]);
+  const leader = useMemo(() => new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), []);
+  const leaderLine = useRef<THREE.LineSegments>(null);
+  const [labelsOn, setLabelsOn] = useState(false);
+  const wantTarget = useMemo(() => new THREE.Vector3(), []);
+
+  useFrame(() => {
+    open.current += (spread - open.current) * 0.08;
+    apart.current += ((mine ? 1 : 0) - apart.current) * 0.05;
+    const e = Math.max(0.002, open.current);
+    for (const o of [blockMesh.current, blockLines.current]) if (o) { o.position.y = FLOOR; o.scale.y = e; }
+
+    if (pieces) {
+      const start = east + 4, inMap = HEIGHT / top, inShow = SHOW / pieces.high;
+      pieces.laid.forEach((p, i) => {
+        const m = pieceMeshes.current[i];
+        if (!m) return;
+        const t = smooth(apart.current * 1.6 - i * 0.04); // one after another
+        const x0 = pieces.centre[0], z0 = pieces.centre[1], x1 = start + p.slot * STEP, z1 = 0;
+        const unit = inMap + (inShow - inMap) * t, wide = pieces.across / PIECE + (1 - pieces.across / PIECE) * t;
+        m.position.set(x0 + (x1 - x0) * t, FLOOR + (p.from * unit + p.lift * GAP) * e, z0 + (z1 - z0) * t);
+        m.scale.set(wide, Math.max(0.002, (p.to - p.from) * unit * e), wide);
+        m.visible = !p.sum || t > 0.9;
+      });
+      const pos = leader.attributes.position as THREE.BufferAttribute;
+      pos.setXYZ(0, pieces.centre[0], FLOOR + 0.05, pieces.centre[1]); pos.setXYZ(1, start - 1, FLOOR + 0.05, 0);
+      pos.needsUpdate = true;
+      leaderLine.current?.computeLineDistances();
+    }
+    const on = !!pieces && apart.current > 0.85 && open.current > 0.3;
+    if (on !== labelsOn) setLabelsOn(on);
+
+    // After a pick the view slides and steps back to take in the city and the waterfall together, and back again.
+    if (orbit && glide.current > 0) {
+      glide.current--;
+      const end = east + 4 + (pieces?.laid.at(-1)?.slot ?? 0) * STEP;
+      wantTarget.set(pieces ? (-W / 2 + end) / 2 : 0, pieces ? 4.5 : 3, 0);
+      const step = wantTarget.clone().sub(orbit.target).multiplyScalar(0.06);
+      orbit.target.add(step); camera.position.add(step);
+      const offset = camera.position.clone().sub(orbit.target), want = pieces ? 36 : 23;
+      camera.position.copy(orbit.target).add(offset.setLength(offset.length() + (want - offset.length()) * 0.06));
+      orbit.update();
+    }
+  });
+
+  // ---- Picking: a click on a block or on the ground picks that 동 ------------------------
+  const areaAt = (point: THREE.Vector3) => {
+    const col = Math.floor((point.x / W + 0.5) * cols), row = Math.floor((point.z / D + 0.5) * rows);
+    if (col < 0 || row < 0 || col >= cols || row >= rows) return null;
+    const k = cellArea[row * cols + col];
+    return k >= 0 && byArea.has(k) ? k : null;
+  };
+  const hitArea = (hit: THREE.Intersection) => {
+    if (hit.object === blockMesh.current && hit.face) return (blocks.mesh.attributes.dong as THREE.BufferAttribute).getX(hit.face.a);
+    return areaAt(hit.point);
+  };
+  const click = (e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); onPick(hitArea(e)); };
+  const groundMesh = useRef<THREE.Mesh>(null);
+  const raycaster = useMemo(() => new THREE.Raycaster(), []);
+  useEffect(() => {
+    if (!control) return;
+    const under = (x: number, y: number) => {
+      raycaster.setFromCamera(new THREE.Vector2(x * 2 - 1, 1 - y * 2), camera);
+      const hit = raycaster.intersectObjects([blockMesh.current, groundMesh.current].filter((m): m is THREE.Mesh => !!m), false)[0];
+      return hit ? hitArea(hit) : null;
+    };
+    const target = () => orbit?.target ?? new THREE.Vector3();
+    control.current = {
+      orbit: (turn, tilt) => {
+        const t = target(), view = new THREE.Spherical().setFromVector3(camera.position.clone().sub(t));
+        view.theta += turn;
+        view.phi = Math.min(1.45, Math.max(0.12, view.phi + tilt));
+        camera.position.copy(new THREE.Vector3().setFromSpherical(view).add(t));
+        orbit?.update();
+      },
+      zoom: (factor) => {
+        const t = target(), offset = camera.position.clone().sub(t);
+        camera.position.copy(offset.setLength(Math.min(160, Math.max(8, offset.length() / factor))).add(t));
+        orbit?.update();
+      },
+      dongAt: under,
+      pickAt: (x, y) => onPick(under(x, y)),
+    };
+  });
+
+  // Like the formula line, the amounts fill up as the hands open: at half open, every block and number is half.
+  const fill = Math.min(1, Math.max(0, spread));
+  const sign = (v: number) => (v >= 0 ? `+${money(v * fill)}` : `−${money(-v * fill)}`);
+  const amount = (v: number) => money(v * fill);
+  const toneColor = (p: Piece) => (p.tone === "live" ? palette.live : palette.buy);
+  const start = east + 4;
+
+  return (
+    <>
+      <ambientLight intensity={0.75} />
+      <directionalLight position={[-12, 30, 14]} intensity={1.3} />
+
+      {/* 1. The real ground */}
+      <mesh ref={groundMesh} geometry={ground} onClick={click}>
+        {groundTexture ? <meshBasicMaterial map={groundTexture} /> : <meshLambertMaterial vertexColors />}
+      </mesh>
+
+      {/* 2 + 3. 살기 blocks and 사기 blocks */}
+      <mesh ref={blockMesh} geometry={blocks.mesh} onClick={click}>
+        <meshLambertMaterial vertexColors />
+      </mesh>
+      <lineSegments ref={blockLines} geometry={blocks.lines} raycast={() => null}>
+        <lineBasicMaterial color={palette.bg} transparent opacity={0.6} />
+      </lineSegments>
+
+      {/* The picked 동, in pieces */}
+      {pieces && pieces.laid.map((p, i) => (
+        <mesh key={`${picked}-${i}`} ref={(m) => { pieceMeshes.current[i] = m; }} geometry={pieces.piece} raycast={() => null}>
+          {p.value < 0 ? (
+            // A part that makes this 동 cheaper: an empty box going down
+            <meshBasicMaterial color={palette.ink} wireframe transparent opacity={0.5} />
+          ) : (
+            <meshLambertMaterial color={toneColor(p)} transparent opacity={p.tone === "other" ? 0.55 : 1} />
+          )}
+        </mesh>
+      ))}
+      {pieces && (
+        <lineSegments ref={leaderLine} geometry={leader}>
+          <lineDashedMaterial color={palette.mark} dashSize={0.5} gapSize={0.35} />
+        </lineSegments>
+      )}
+      {pieces && labelsOn && (
+        <>
+          {pieces.laid.map((p, i) => {
+            const y = FLOOR + (p.to * (SHOW / pieces.high) + p.lift * GAP) * open.current;
+            return (
+              <Tag key={i} lines={[p.label, p.sum || i === 0 ? amount(p.value) : sign(p.value)]}
+                position={[start + p.slot * STEP, y + 1.1 + (p.sum ? (p.tone === "buy" ? 0 : -(y - FLOOR) / 2 - 1.1) : (i % 2) * 1.4), p.sum && p.tone === "live" ? 1.6 : 0]} size={0.62}
+                color={p.sum && p.tone === "buy" ? palette.ink : toneColor(p)} />
+            );
+          })}
+          <Tag lines={[areaName(mine!.dong)]} position={[pieces.centre[0], FLOOR + (mine!.actual / top) * HEIGHT * open.current + 1.6, pieces.centre[1]]}
+            size={0.9} color={palette.mark} />
+          <Tag lines={["살기 값", amount(mine!.live)]} position={[start + pieces.middles[0] * STEP, FLOOR - 1.6, 2.2]} size={0.8} color={palette.live} />
+          <Tag lines={["사기 값", amount(mine!.buy)]} position={[start + pieces.middles[1] * STEP, FLOOR - 1.6, 2.2]} size={0.8} color={palette.buy} />
+        </>
+      )}
+
+      <OrbitControls makeDefault target={[0, 3, 0]} />
+    </>
+  );
+}
+
+// A small name tag of one or more lines, always facing the camera.
+function Tag({ lines, position, size = 0.6, color = "#fff" }: { lines: string[]; position: [number, number, number]; size?: number; color?: string }) {
+  const { texture, aspect } = useMemo(() => {
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d")!;
+    const font = "600 44px system-ui, sans-serif";
+    ctx.font = font;
+    canvas.width = Math.ceil(Math.max(...lines.map((l) => ctx.measureText(l).width))) + 36;
+    canvas.height = 56 * lines.length + 16;
+    ctx.font = font;
+    ctx.fillStyle = "rgba(0,0,0,0.6)";
+    ctx.beginPath(); ctx.roundRect(0, 0, canvas.width, canvas.height, 14); ctx.fill();
+    ctx.fillStyle = color; ctx.textBaseline = "middle";
+    lines.forEach((l, j) => ctx.fillText(l, 18, 8 + 56 * j + 30));
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return { texture: tex, aspect: canvas.width / canvas.height };
+  }, [lines.join("\n"), color]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => texture.dispose(), [texture]);
+  const h = size * lines.length;
+  return (
+    <sprite position={position} scale={[h * aspect, h, 1]} renderOrder={10}>
+      <spriteMaterial map={texture} depthTest={false} transparent />
+    </sprite>
+  );
+}

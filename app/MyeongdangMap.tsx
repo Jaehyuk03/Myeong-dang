@@ -3,11 +3,13 @@
 import { Canvas } from "@react-three/fiber";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MODERN, computeModern, modernTotal, type Deal, type ModernData, type ModernKey, type ModernScores, type School } from "./capital";
-import { CityMap } from "./CityMap";
+import { CityMap, SCREEN_FRAME } from "./CityMap";
 import type { CityKey } from "./cities";
 import { Exploded, type Sheet } from "./Exploded";
+import { Blocks } from "./Blocks";
+import { Breakdown, Layers } from "./Layers";
 import { Gap, type GapControl, type GapStyle, type HyeolLine, type LayerBase, type LayerLook, type LiveFill, type PickMark, type PostShape } from "./Gap";
-import { useHands, type HandActions, type HandStatus, type Point } from "./hands";
+import { useHands, type HandActions, type HandStatus, type Point, type SpreadAxis } from "./hands";
 import { useShared, useSync, type Role } from "./sync";
 import { PALETTES } from "./palettes";
 import { eok84, priceModel, twinOf, type Feature, type TwinMethod } from "./price";
@@ -54,7 +56,11 @@ const LAYER_HELP: Record<string, string> = {
 };
 
 // 살기 · 사기: which features count as 살기. The rest (일자리, 역세권, 학군, and 생활 unless moved) are 사기.
-const GAP_STYLES: [GapStyle, string][] = [["volume", "볼륨"], ["columns", "기둥"]];
+// "blocks" = 살기 and 사기 blocks per 동, the picked 동 in pieces (Blocks.tsx); "layers" = the exploded stack of price parts
+// (Layers.tsx); "volume" and "columns" = the earlier three-layer view (Gap.tsx).
+type GapView = GapStyle | "layers" | "blocks";
+const GAP_STYLES: [GapView, string][] = [["blocks", "블록 (해결안)"], ["layers", "분해도"], ["volume", "볼륨"], ["columns", "기둥"]];
+const eokText = (perM2: number) => `${eok84(perM2).toFixed(1)}억`;
 const POST_SHAPES: [PostShape, string][] = [["hex", "육각"], ["circle", "원"], ["square", "사각"]];
 const LIVE_FILLS: [LiveFill, string][] = [["none", "색 없음"], ["blue", "청"]];
 const LAYER_BASES: [LayerBase, string][] = [["stack", "땅 위에 쌓기 (분해도)"], ["value", "값 높이 (이전)"]];
@@ -81,6 +87,7 @@ const SHOW_ITEMS: { key: keyof Show; label: string; swatch: string; group: strin
   { key: "guBorders", label: "구 경계·이름", swatch: "#7fe8ff", group: "현대 서울" },
   { key: "dongBorders", label: "동 경계", swatch: "rgba(255,255,255,0.4)", group: "현대 서울" },
   { key: "streets", label: "도로 지도", swatch: "#8a8f99", group: "현대 서울" },
+  { key: "satellite", label: "위성 사진 (브이월드)", swatch: "#5d6b4f", group: "현대 서울" },
   { key: "landmarks", label: "랜드마크 건물", swatch: "#cfe3ff", group: "현대 서울" },
 ];
 
@@ -117,6 +124,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   const [dongs, setDongs] = useState<District[]>([]);
   const [cellDong, setCellDong] = useState<Int16Array | null>(null);
   const [streetMap, setStreetMap] = useState<{ canvas: HTMLCanvasElement; uv: Float32Array } | null>(null);
+  const [satelliteMap, setSatelliteMap] = useState<{ canvas: HTMLCanvasElement; uv: Float32Array } | null>(null);
   const [places, setPlaces] = useState<ModernData | null>(null);
   const [schools, setSchools] = useState<School[] | null>(null);
   const [deals, setDeals] = useState<Deal[]>([]);
@@ -132,12 +140,12 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   const [moWeights, setMoWeights] = useShared<Record<ModernKey, number>>(sync, "moWeights", { jobs: 1, station: 1, school: 1, view: 1, life: 1 });
   const [picked, setPicked] = useShared<{ col: number; row: number; name?: string; deal?: Deal } | null>(sync, "picked", null);
   const [show, setShow] = useShared<Show>(sync, "show", {
-    water: true, top: true, traditional: true, deals: true, guBorders: true, dongBorders: false, streets: false, landmarks: true,
+    water: true, top: true, traditional: true, deals: true, guBorders: true, dongBorders: false, streets: false, satellite: false, landmarks: true,
   });
   const [mapOpacity, setMapOpacity] = useShared(sync, "mapOpacity", 0.45);
   const [exploded, setExploded] = useShared(sync, "exploded", false);
   const [hoverSheet, setHoverSheet] = useState<string | null>(null);
-  const [gapStyle, setGapStyle] = useShared<GapStyle>(sync, "gapStyle", "volume");
+  const [gapStyle, setGapStyle] = useShared<GapView>(sync, "gapView", "blocks");
   const [postShape, setPostShape] = useShared<PostShape>(sync, "postShape", "hex");
   const [liveFill, setLiveFill] = useShared<LiveFill>(sync, "liveFill", "blue");
   const [layerBase, setLayerBase] = useShared<LayerBase>(sync, "layerBase", "stack");
@@ -148,7 +156,9 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   const [paletteNo, setPaletteNo] = useShared(sync, "paletteNo", 1); // 백자 · 백먹금
   const [spread, setSpread] = useShared(sync, "spread", 0); // 0 = layers together (hands closed), 1 = fully apart
   const wheelSpread = useCallback((dy: number) => setSpread((s) => Math.min(1, Math.max(0, s + dy * 0.0015))), []);
+  const [framePreview, setFramePreview] = useState(false); // solo: show the map in the screen's 1920 × 602 shape
   const [handsOn, setHandsOn] = useState(false); // webcam hands: spread, turn, zoom, pick (hands.ts)
+  const [handAxis, setHandAxis] = useShared<SpreadAxis>(sync, "handAxis", "vertical"); // how the two hands open the layers
   const gapControl = useRef<GapControl | null>(null);
   const cursorEl = useRef<HTMLDivElement>(null), cursorName = useRef<HTMLSpanElement>(null);
   const nameOf = useRef<(dong: number) => string>(() => ""), hoverTime = useRef(0);
@@ -162,7 +172,9 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
       if (!el) return;
       el.style.display = at ? "block" : "none";
       if (!at) return;
-      el.style.transform = `translate(${at.x * window.innerWidth}px, ${at.y * window.innerHeight}px)`;
+      // 0–1 of the map, which may be the 1920 × 602 frame rather than the whole window
+      const box = el.parentElement?.querySelector("canvas")?.getBoundingClientRect() ?? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+      el.style.transform = `translate(${box.left + at.x * box.width}px, ${box.top + at.y * box.height}px)`;
       el.dataset.pinch = pinching ? "1" : "";
       const now = performance.now();
       if (now - hoverTime.current > 120 && cursorName.current) { // which 동 is under it, 8 times a second
@@ -195,7 +207,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   }, [role, sync, handActions]);
   const [cameraId, setCameraId] = useState(""); // which camera (e.g. the RealSense RGB camera), remembered
   useEffect(() => { setCameraId(localStorage.getItem("myeongdang-camera") ?? ""); }, []);
-  const hands = useHands(handsOn, role === "ipad" ? remoteActions : handActions, cameraId);
+  const hands = useHands(handsOn, role === "ipad" ? remoteActions : handActions, cameraId, handAxis);
   const [panelOpen, setPanelOpen] = useState(true); // the left panel can be folded away
   const [calibrated, setCalibrated] = useState("");
   const [twinMethod, setTwinMethod] = useShared<TwinMethod>(sync, "twinMethod", "price");
@@ -205,6 +217,12 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   const [cityPick, setCityPick] = useShared<number | null>(sync, "cityPick", null);
   const chooseCity = (c: "seoul" | CityKey) => { setCity(c); setCityPick(null); };
   const [gapPick, setGapPick] = useShared<number | null>(sync, "gapPick", null); // picked 동 in the 살기 · 사기 view
+
+  // The satellite photo is loaded the first time it is turned on (about 100 tiles through /api/satellite).
+  const wantSatellite = !!show.satellite;
+  useEffect(() => {
+    if (wantSatellite && terrain && !satelliteMap) loadStreetMap(terrain, "satellite").then(setSatelliteMap);
+  }, [wantSatellite, terrain, satelliteMap]);
 
   // 1. Terrain → 풍수 scores → borders → street map. 2. Live places + schools. 3. Live sales, every minute.
   useEffect(() => {
@@ -404,7 +422,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
     { key: "mo:school", label: "학군", side: "buy" },
     { key: "mo:life", label: "생활", side: lifeIsLive ? "live" : "buy" },
   ], [lifeIsLive]);
-  const fit = useMemo(() => {
+  const ownFit = useMemo(() => {
     if (!fs || !mo || !cellDong || !deals.length) return null;
     const columns = gapFeatures.map((f) => average(cellDong, dongs.length, valuesFor(f.key)).map((a) => a.score));
     const dongFeatures = dongs.map((_, k) => columns.map((col) => col[k]));
@@ -416,13 +434,25 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
     };
     return { model: priceModel(gapFeatures, dongFeatures, sales), r2Flat: only(() => false), r2Live: only((f) => f.side === "live") };
   }, [fs, mo, cellDong, dongs, deals, dealDong, gapFeatures]); // eslint-disable-line react-hooks/exhaustive-deps
+  // One model for the show: the screen computes it and sends it to the iPad, so the iPad's card and the screen's
+  // formula always show the same numbers (each device fetches the live data at a different moment).
+  const [screenFit, setScreenFit] = useState<typeof ownFit>(null);
+  const fitRef = useRef(ownFit);
+  fitRef.current = ownFit;
+  useEffect(() => {
+    if (role === "screen") sync.on("needFit", () => { if (fitRef.current) sync.send("fit", fitRef.current); });
+    if (role === "ipad") sync.on("fit", (d) => setScreenFit(d as typeof ownFit));
+  }, [role, sync]);
+  useEffect(() => { if (role === "screen" && ownFit && sync.connected) sync.send("fit", ownFit); }, [role, ownFit, sync]);
+  useEffect(() => { if (role === "ipad" && sync.connected) sync.send("needFit"); }, [role, sync]);
+  const fit = role === "ipad" ? screenFit ?? ownFit : ownFit;
   const model = fit?.model ?? null;
   const gapMaps = useMemo(() => ({
     live: new Map(model?.dongs.map((d) => [d.dong, d.live]) ?? []),
     actual: new Map(model?.dongs.map((d) => [d.dong, d.actual]) ?? []),
   }), [model]);
   const dongName = (k: number) => `${districts.find((g) => g.code === dongs[k].code.slice(0, 5))?.name ?? ""} ${dongs[k].name}`;
-  nameOf.current = (k) => (gapMaps.actual.has(k) ? `${dongName(k)} · 집으면 선택` : `${dongName(k)} · 거래 부족`);
+  nameOf.current = city !== "seoul" ? () => "" : (k) => (gapMaps.actual.has(k) ? `${dongName(k)} · 집으면 선택` : `${dongName(k)} · 거래 부족`);
   const gapMine = model?.dongs.find((d) => d.dong === gapPick) ?? null;
   const gapTwin = model && gapMine ? twinOf(model, gapMine.dong, twinMethod) : null;
   const gapTwins = model && gapMine ? TWIN_METHODS.map(([m]) => twinOf(model, gapMine.dong, m)) : [];
@@ -462,11 +492,72 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   const weights = system === "풍수" ? CRITERIA : MODERN;
   const tab = layer === "compare" ? "compare" : layer.slice(0, 3);
 
+
+  // Hand recognition, the same in every view (Seoul, New York, London): a button and, when on, the camera bottom right.
+  // Camera preview, mirrored like a mirror: the palm centres and, between them, a band that thickens as the
+  // hands open: 청 (살기) and gold (사기) in the picked 동's (or the city's average) proportion.
+  const handsDock = (
+    <div className={styles.handsDock}>
+      {handsOn && (
+        <div className={styles.handsBox}>
+          <div className={styles.mirror}>
+            <video ref={hands.video} muted playsInline />
+            <svg viewBox="0 0 1 1" preserveAspectRatio="none">
+              {hands.view.palms.length === 2 && (() => {
+                const [a, b] = hands.view.palms;
+                const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+                let ux = (b.y - a.y) / len, uy = -(b.x - a.x) / len; // across the band, pointing up
+                if (uy > 0) { ux = -ux; uy = -uy; }
+                const t = 0.008 + hands.view.spread * 0.16, tb = t * liveShare, tg = t - tb;
+                const band = (off: number, width: number, color: string, glow: number) => (
+                  <line x1={a.x + ux * off} y1={a.y + uy * off} x2={b.x + ux * off} y2={b.y + uy * off}
+                    stroke={color} strokeWidth={width} strokeOpacity={glow} />
+                );
+                return <>{band(-(t - tb) / 2, tb, palette.blue, 0.85)}{band((t - tg) / 2, tg, palette.buy, 0.8)}</>;
+              })()}
+              {hands.view.palms.map((p, k) => <circle key={k} cx={p.x} cy={p.y} r={0.025} fill={palette.live} />)}
+            </svg>
+          </div>
+          <p>{HAND_STATUS[hands.status]} {hands.view.mode && `${hands.view.mode} · `}손 {hands.view.palms.length}개 · 벌림 {Math.round(hands.view.spread * 100)}
+            {hands.view.distance !== null && ` · 거리 ${Math.round(hands.view.distance * 100)} (모음 ${Math.round(hands.calibration.closed * 100)} ~ 벌림 ${Math.round(hands.calibration.open * 100)})`}</p>
+          <p>
+            {handAxis === "vertical"
+              ? "한 손을 다른 손 위에 두고 위아래로 벌리면, 두 손 사이가 사기 값이에요. 다 벌리면 실제 비율에서 멈춰요."
+              : "두 손을 펴서 모았다 벌리면 벌리기예요."}
+            {" "}두 주먹을 쥐고 올리고 내리면 기울기, 핸들처럼 돌리면 회전. 두 손으로 집고 벌리면 확대. 한 손을 펴면 커서, 집으면 선택.
+          </p>
+          <div className={styles.tabs}>
+            <button className={handAxis === "vertical" ? styles.active : ""} onClick={() => setHandAxis("vertical")}>위아래로 벌리기</button>
+            <button className={handAxis === "any" ? styles.active : ""} onClick={() => setHandAxis("any")}>양옆으로 벌리기</button>
+          </div>
+          <div className={styles.tabs}>
+            <button disabled={hands.view.distance === null}
+              onClick={() => setCalibrated(hands.calibrate("closed") ? "모은 상태 저장" : "두 손이 더 떨어져 있어야 해요")}>지금이 모은 상태</button>
+            <button disabled={hands.view.distance === null}
+              onClick={() => setCalibrated(hands.calibrate("open") ? "벌린 상태 저장" : "두 손이 더 떨어져 있어야 해요")}>지금이 다 벌린 상태</button>
+          </div>
+          {calibrated && <p>{calibrated}</p>}
+          <select value={cameraId} onChange={(e) => { setCameraId(e.target.value); localStorage.setItem("myeongdang-camera", e.target.value); }}>
+            <option value="">기본 카메라</option>
+            {hands.cameras.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+          </select>
+        </div>
+      )}
+      <button className={`${styles.handsButton} ${handsOn ? styles.active : ""}`} onClick={() => setHandsOn(!handsOn)}>
+        ✋ {handsOn ? "손 인식 끄기" : "손 인식 켜기"}
+      </button>
+    </div>
+  );
+
   if (city !== "seoul") {
     return (
-      <CityMap city={city} role={role} spread={spread} onSpread={setSpread} pick={cityPick} onPick={setCityPick}
-        onCity={chooseCity} control={gapControl}
-        link={role === "solo" ? undefined : { text: `${role === "screen" ? "스크린" : "아이패드"} · ${sync.status}`, connected: sync.connected }} />
+      <>
+        <CityMap city={city} role={role} spread={spread} onSpread={setSpread} pick={cityPick} onPick={setCityPick}
+          onCity={chooseCity} control={gapControl}
+          link={role === "solo" ? undefined : { text: `${role === "screen" ? "스크린" : "아이패드"} · ${sync.status}`, connected: sync.connected }} />
+        {role !== "screen" && handsDock}
+        <div ref={cursorEl} className={styles.handCursor} style={{ display: "none", color: palette.mark }}><i /><span ref={cursorName} /></div>
+      </>
     );
   }
 
@@ -479,13 +570,21 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
       )}
       {role === "ipad" ? (
         <p className={styles.loading}>
-          {terrain && fs ? "지도는 스크린에 보여요. 아래 '살기·사기' 패널에서 손 인식을 켜면 이 아이패드 카메라로 조작해요." : error || "서울 지형 불러오는 중…"}
+          {terrain && fs ? "지도는 스크린에 보여요. 오른쪽 아래 ✋ 손 인식을 켜면 이 아이패드 카메라로 조작해요." : error || "서울 지형 불러오는 중…"}
         </p>
       ) : terrain && fs && colors ? (
-        <Canvas dpr={[1, 2]} camera={{ position: [0, 22, 28], fov: 45 }}>
+        <Canvas dpr={[1, 2]} camera={{ position: [0, 22, 28], fov: 45 }} style={role === "screen" || framePreview ? SCREEN_FRAME : undefined}>
           <color attach="background" args={["#0b0d10"]} />
           {tab === "gap" ? (
-            cellDong && fsTotal && (
+            cellDong && fsTotal && (gapStyle === "blocks" ? (model && (
+              <Blocks terrain={terrain} isWater={fs.isWater} cellArea={cellDong} areas={dongs} model={model} money={eokText}
+                spread={spread} onSpread={wheelSpread} palette={palette} picked={gapPick} onPick={setGapPick} control={gapControl}
+                groundMap={show.satellite ? satelliteMap : null} areaName={(k) => dongs[k].name} />
+            )) : gapStyle === "layers" ? (model && (
+              <Layers terrain={terrain} isWater={fs.isWater} cellArea={cellDong} areas={dongs} model={model} money={eokText}
+                spread={spread} onSpread={wheelSpread} palette={palette} picked={gapPick} onPick={setGapPick} control={gapControl}
+                groundMap={show.satellite ? satelliteMap : null} place="현실 서울" areaName={(k) => dongs[k].name} />
+            )) : (
               <Gap terrain={terrain} isWater={fs.isWater} cellDong={cellDong} districts={districts} dongs={dongs} hyeol={fs.spot}
                 live={gapMaps.live} actual={gapMaps.actual} base={layerBase} style={gapStyle} shape={postShape} look={look} mark={mark} liveFill={liveFill} hyeolLine={hyeolLine} volumeOpacity={volumeOpacity} spread={spread} palette={palette} onSpread={wheelSpread} control={gapControl}
                 picked={gapMark(gapMine)} twin={gapMark(gapTwin, true)}
@@ -493,7 +592,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
                   const k = cellDong[Math.min(terrain.rows - 1, Math.max(0, row)) * terrain.cols + Math.min(terrain.cols - 1, Math.max(0, col))];
                   setGapPick(k >= 0 && gapMaps.actual.has(k) ? k : null);
                 }} />
-            )
+            ))
           ) : exploded ? (
             <Exploded terrain={terrain} sheets={sheets} onHoverChange={setHoverSheet}
               onPick={(k) => { setLayer(k); setExploded(false); }} />
@@ -506,7 +605,8 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
               picked={picked} pickedLabel={pickedLabel}
               onPick={(col, row) => setPicked({ col, row })}
               onPickPlace={(name, col, row) => setPicked({ col, row, name })}
-              show={show} mapOpacity={mapOpacity} streetMap={streetMap}
+              show={{ ...show, streets: show.streets || !!show.satellite }} mapOpacity={show.satellite ? 0.95 : mapOpacity}
+              streetMap={show.satellite ? satelliteMap : streetMap}
               districts={districts} dongs={dongs} districtLabels={districtLabels}
             />
           )}
@@ -514,6 +614,22 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
       ) : (
         <p className={styles.loading}>{error || "서울 지형 불러오는 중…"}</p>
       )}
+
+      {/* The formula, always on the map: the numbers fill up as the hands open. */}
+      {tab === "gap" && model && role !== "ipad" && ((m) => {
+        const avg = (f: (d: (typeof m.dongs)[number]) => number) => m.dongs.reduce((t, d) => t + f(d), 0) / (m.dongs.length || 1);
+        const actual = gapMine ? gapMine.actual : avg((d) => d.actual), live = gapMine ? gapMine.live : avg((d) => d.live);
+        const buy = actual - live, s = Math.min(1, Math.max(0, spread));
+        return (
+          <div style={{ ...(role === "screen" || framePreview ? SCREEN_FRAME : { position: "absolute", inset: 0 }), pointerEvents: "none" }}>
+            <p className={styles.formula}>
+              <span>{gapMine ? dongName(gapMine.dong) : "서울 평균"} · 84㎡</span>
+              실거래가 <b>{eokText(actual * s)}</b> − <span style={{ color: palette.live }}>살기 값 <b>{eokText(live * s)}</b></span>
+              {" = "}<span style={{ color: palette.buy }}>사기 값 <b>{eokText(buy * s)}</b> ({Math.round((buy / actual) * 100)}%)</span>
+            </p>
+          </div>
+        );
+      })(model)}
 
       {role !== "screen" && (<>
       {/* Left: what to look at. */}
@@ -525,6 +641,11 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
           <button onClick={() => chooseCity("nyc")}>뉴욕</button>
           <button onClick={() => chooseCity("london")}>런던</button>
         </div>
+        {role === "solo" && (
+          <label className={styles.toggle}>
+            <input type="checkbox" checked={framePreview} onChange={(e) => setFramePreview(e.target.checked)} /> 스크린 비율 미리보기 (1920×602)
+          </label>
+        )}
         <div className={styles.tabs}>
           {[["fs:", "fs:total", "풍수 명당"], ["mo:", "mo:total", "현대 명당"], ["compare", "compare", "비교"], ["gap", "gap", "살기·사기"]].map(([t, k, label]) => (
             <button key={k} disabled={k !== "fs:total" && !mo} className={tab === t ? styles.active : ""}
@@ -534,10 +655,15 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
         {tab === "gap" ? (
           <>
             <p className={styles.small}>
-              이 가격 중 얼마가 &lsquo;살기&rsquo; 위한 값이고, 얼마가 &lsquo;사기&rsquo; 위한 값인가? 현실 서울, 살기 값 지도(풍수), 실거래가 지도
-              세 장이 땅 위에 겹쳐 있어요. 휠이나 두 손으로 벌리면 세 장이 분해도처럼 떨어지고, 땅과 살기 값 지도 사이(청)가 살기 값,
-              살기 값과 실거래가 지도 사이(금)가 사기 값이에요. 동을 누르면 그 동의 청과 금만 남아요.
-              (확대: ctrl + 휠, 트랙패드는 두 손가락 벌리기)
+              이 가격 중 얼마가 &lsquo;살기&rsquo; 위한 값이고, 얼마가 &lsquo;사기&rsquo; 위한 값인가?
+              {gapStyle === "blocks" ? (
+                <> 손을 모으면 서울 땅만 보여요. 벌리면 동마다 아래 흰 블록(살기 값)과 위 금색 블록(사기 값)이 솟아요. 블록 높이 = 금액이라,
+                  다 벌리면 실제 비율에서 멈춰요. 동을 고르면 그 동의 기둥이 항목별 조각으로 쪼개져 오른쪽에 늘어서요.</>
+              ) : (
+                <> 닫혀 있을 땐 서울 위에 동마다 실거래가 기둥(청 = 살기, 금 = 사기)이 서 있어요. 휠이나 두 손으로 벌리면 그 값을 이루는
+                  판들이 한 장씩 떠올라요. 동을 누르면 판마다 그 동의 금액이 보여요.</>
+              )}
+              {" "}(확대: ctrl + 휠, 트랙패드는 두 손가락 벌리기)
             </p>
             {!model && <p className={styles.small}>{status || "실거래·현대 데이터를 기다리는 중…"}</p>}
 
@@ -589,31 +715,6 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
                 <button key={k} className={mark === k ? styles.active : ""} onClick={() => setMark(k)}>{label}</button>
               ))}
             </div>
-            <h2>손 인식 · 웹캠</h2>
-            <div className={styles.tabs}>
-              <button className={handsOn ? styles.active : ""} onClick={() => setHandsOn(!handsOn)}>
-                {handsOn ? "손 인식 끄기" : "손 인식 켜기"}
-              </button>
-            </div>
-            {handsOn && (
-              <>
-                <select value={cameraId} onChange={(e) => { setCameraId(e.target.value); localStorage.setItem("myeongdang-camera", e.target.value); }}>
-                  <option value="">기본 카메라</option>
-                  {hands.cameras.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
-                </select>
-                <p className={styles.small}>RealSense는 이름에 RGB가 들어간 카메라를 고르세요. 고른 카메라는 기억돼요.</p>
-                <p className={styles.small}>
-                  {HAND_STATUS[hands.status]} 두 손을 펴서 모았다 벌리면 벌리기예요. 두 주먹을 쥐고 함께 올리면 옆에서, 내리면 위에서 보고, 핸들처럼 돌리면 조금 회전해요. 두 손으로 집고 벌리면 확대예요. 한 손을 펴면 커서가 생기고, 집으면 그 동이 골라져요. 벌리기가 맞지 않으면 손을 그 자리에 두고 아래 버튼을 누르세요.
-                </p>
-                <div className={styles.tabs}>
-                  <button disabled={hands.view.distance === null}
-                    onClick={() => setCalibrated(hands.calibrate("closed") ? "모은 상태 저장" : "두 손이 더 떨어져 있어야 해요")}>지금이 모은 상태</button>
-                  <button disabled={hands.view.distance === null}
-                    onClick={() => setCalibrated(hands.calibrate("open") ? "벌린 상태 저장" : "두 손이 더 떨어져 있어야 해요")}>지금이 다 벌린 상태</button>
-                </div>
-                {calibrated && <p className={styles.small}>{calibrated}</p>}
-              </>
-            )}
             <label className={styles.slider}>
               <span>벌리기 (손 벌림)</span>
               <input type="range" min={0} max={1} step={0.01} value={spread} onChange={(e) => setSpread(Number(e.target.value))} />
@@ -663,14 +764,9 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
               </>
             )}
 
+
             {model && fit && (
               <>
-                <h2>살기 값은 어떻게 계산했나</h2>
-                <p className={styles.small}>
-                  헤도닉 가격 모델: 집값을 그 집이 가진 조건들의 값으로 나눠 보는 부동산 연구의 흔한 방법이에요. 서울 실거래 {model.deals}건을
-                  조건(풍수 다섯 기준, 한강·남향, 역세권, 학군, 일자리, 면적·층·연식)으로 나눠 각 조건의 값을 구했어요. 살기 값은 그 동의 땅(풍수)은
-                  그대로 두고 역세권·학군·일자리만 서울의 평범한 동 수준으로 낮췄을 때의 가격이에요. 나머지가 사기 값이에요.
-                </p>
                 <h2>오늘의 시장도 풍수에 값을 매길까?</h2>
                 <ul className={styles.list}>
                   <li>집 자체(면적·층·연식)만으로 <b>{Math.round(fit.r2Flat * 100)}%</b></li>
@@ -735,7 +831,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
             <h2>보이는 것 · {group}</h2>
             {SHOW_ITEMS.filter((it) => it.group === group).map((it) => (
               <label key={it.key} className={styles.toggle}>
-                <input type="checkbox" checked={show[it.key]} onChange={(e) => setShow({ ...show, [it.key]: e.target.checked })} />
+                <input type="checkbox" checked={!!show[it.key]} onChange={(e) => setShow({ ...show, [it.key]: e.target.checked })} />
                 <i className={styles.swatch} style={{ background: it.swatch }} />
                 {it.label}
               </label>
@@ -801,6 +897,18 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
       <aside className={`${styles.panel} ${styles.right} ${panelOpen ? "" : styles.rightFolded}`}>
         {tab === "gap" ? (
           <>
+            {model && (
+              <div className={styles.card}>
+                <h2>살기 값은 어떻게?</h2>
+                <ol>
+                  <li>서울 실거래 {model.deals}건으로, 집값을 그 집이 가진 조건들의 값으로 나눠요 (헤도닉 가격 모델).</li>
+                  <li>살기 값 = 땅(풍수 다섯 기준·한강·남향)은 그대로, 일자리·역세권·학군·생활만 서울의 평범한 동 수준으로 낮춘 값.</li>
+                  <li>사기 값 = 실거래가 − 살기 값.</li>
+                </ol>
+                <h2>{gapMine ? dongName(gapMine.dong) : "서울 평균"} · 84㎡</h2>
+                <Breakdown model={model} area={gapPick} money={eokText} palette={palette} className={styles.partBars} />
+              </div>
+            )}
             <h2>사기 비율이 높은 동 → 낮은 동</h2>
             <p className={styles.small}>84㎡ 기준 실제 값 · 막대 = 살기 | 사기</p>
             <ul className={styles.gapList}>
@@ -893,32 +1001,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
       </aside>
       </>)}
 
-      {handsOn && role !== "screen" && (
-        // Camera preview, mirrored like a mirror: the palm centres and, between them, a band that thickens as the
-        // hands open: 청 (살기) and gold (사기) in the picked 동's (or Seoul's average) proportion.
-        <div className={`${styles.cam} ${panelOpen ? "" : styles.camLeft}`}>
-          <div className={styles.mirror}>
-            <video ref={hands.video} muted playsInline />
-            <svg viewBox="0 0 1 1" preserveAspectRatio="none">
-              {hands.view.palms.length === 2 && (() => {
-                const [a, b] = hands.view.palms;
-                const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-                let ux = (b.y - a.y) / len, uy = -(b.x - a.x) / len; // across the band, pointing up
-                if (uy > 0) { ux = -ux; uy = -uy; }
-                const t = 0.008 + hands.view.spread * 0.16, tb = t * liveShare, tg = t - tb;
-                const band = (off: number, width: number, color: string, glow: number) => (
-                  <line x1={a.x + ux * off} y1={a.y + uy * off} x2={b.x + ux * off} y2={b.y + uy * off}
-                    stroke={color} strokeWidth={width} strokeOpacity={glow} />
-                );
-                return <>{band(-(t - tb) / 2, tb, palette.blue, 0.85)}{band((t - tg) / 2, tg, palette.buy, 0.8)}</>;
-              })()}
-              {hands.view.palms.map((p, k) => <circle key={k} cx={p.x} cy={p.y} r={0.025} fill={palette.live} />)}
-            </svg>
-          </div>
-          <p>{hands.view.mode && `${hands.view.mode} · `}손 {hands.view.palms.length}개 · 벌림 {Math.round(hands.view.spread * 100)}
-            {hands.view.distance !== null && ` · 거리 ${Math.round(hands.view.distance * 100)} (모음 ${Math.round(hands.calibration.closed * 100)} ~ 벌림 ${Math.round(hands.calibration.open * 100)})`}</p>
-        </div>
-      )}
+      {role !== "screen" && handsDock}
 
       {/* The hand cursor (one hand): moved by handActions.cursor (on the screen, from the iPad's camera). */}
       <div ref={cursorEl} className={styles.handCursor} style={{ display: "none", color: palette.mark }}>
@@ -929,7 +1012,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
       <div className={styles.legend}>
         {tab === "gap" ? (
           <>
-            <em><b className={styles.water} style={{ background: palette.blue }} /> 살기 값</em>
+            <em><b className={styles.water} style={{ background: gapStyle === "blocks" ? palette.live : palette.blue }} /> 살기 값</em>
             <em><b className={styles.water} style={{ background: palette.buy }} /> 사기 값</em>
             <em><b className={styles.water} style={{ background: palette.mark }} /> 고른 동 · 쌍둥이</em>
           </>

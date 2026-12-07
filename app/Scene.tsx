@@ -20,6 +20,7 @@ export type Show = {
   guBorders: boolean; // 구 borders: cyan lines + names
   dongBorders: boolean; // 동 borders: thin white lines
   streets: boolean; // OpenStreetMap streets
+  satellite?: boolean; // 브이월드 satellite photo (shown instead of the streets)
   landmarks: boolean; // modern buildings
   deals: boolean; // live apartment sales: magenta bars
 };
