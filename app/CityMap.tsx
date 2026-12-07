@@ -6,11 +6,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { CITIES, type City, type CityKey } from "./cities";
 import { computeScores, type Scores } from "./fengshui";
 import { Breakdown } from "./Layers";
-import { Gap, type GapControl } from "./Gap";
+import { Blocks, type BuyLook, type ColumnStyle } from "./Blocks";
+import type { GapControl } from "./Gap";
 import { districtOfCells, type District } from "./modern";
 import { PALETTES } from "./palettes";
 import type { Role } from "./sync";
-import { priceModel, type Feature } from "./price";
+import { cellValues, priceModel, type Feature } from "./price";
 import { latLonToCell, loadTerrain, type Terrain } from "./terrain";
 import styles from "./page.module.css";
 
@@ -89,7 +90,7 @@ export const SCREEN_FRAME: React.CSSProperties = {
   width: "min(100vw, calc(100vh * 1920 / 602))", height: "auto", aspectRatio: "1920 / 602",
 };
 
-export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, onSpread, pick: sharedPick, onPick, onCity, control, link }: {
+export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, onSpread, pick: sharedPick, onPick, onCity, control, link, columns, buyLook }: {
   city: CityKey;
   role?: Role;
   spread?: number;
@@ -99,6 +100,8 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
   onCity?: (city: "seoul" | CityKey) => void;
   control?: React.RefObject<GapControl | null>;
   link?: { text: string; connected: boolean };
+  columns?: ColumnStyle; // the Seoul tweaks (Blocks.tsx), so all three cities look alike
+  buyLook?: BuyLook;
 }) {
   const city = CITIES[cityKey];
   const router = useRouter();
@@ -206,15 +209,15 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
     return { model: priceModel(FEATURES, perArea.features, sales), r2Flat: only(() => false), r2Live: only((f) => f.side === "live") };
   }, [perArea, deals, dealArea]);
   const model = fit?.model ?? null;
+  // Each 100 m cell's own 살기 값 and price, for the finer pillars (as in Seoul)
+  const cells = useMemo(() => {
+    if (!model || !fs || !mo || !cellArea || role === "ipad") return null;
+    const column = (key: string) => (key in mo ? mo[key as keyof typeof mo] : fs[key as "dragon"]);
+    return cellValues(model, FEATURES.map((f) => column(f.key)), cellArea, areas.length, fs.isWater);
+  }, [model, fs, mo, cellArea, areas, role]);
+  const rivers = useMemo(() => (terrain && fs ? { mask: fs.isWater, cols: terrain.cols, rows: terrain.rows } : null), [terrain, fs]);
 
-  const gapMaps = useMemo(() => ({
-    live: new Map(model?.dongs.map((d) => [d.dong, d.live]) ?? []),
-    actual: new Map(model?.dongs.map((d) => [d.dong, d.actual]) ?? []),
-  }), [model]);
   const mine = model?.dongs.find((d) => d.dong === pick) ?? null;
-  const mark = mine && perArea
-    ? { dong: mine.dong, ...perArea.centre[mine.dong], label: `${areaName[mine.dong]} · 살기 ${city.money(mine.live)} + 사기 ${city.money(mine.buy)}` }
-    : null;
   const ranking = useMemo(() => [...(model?.dongs ?? [])].sort((a, b) => b.buy / b.actual - a.buy / a.actual), [model]);
   const percent = (side: string, sign: 1 | -1) => model?.coefficients
     .filter((c) => c.side === side && Math.sign(c.percent) === sign)
@@ -229,18 +232,31 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
       ) : terrain && fs && cellArea ? (
         <Canvas dpr={[1, 2]} camera={{ position: [0, 22, 28], fov: 45 }} style={role === "screen" ? SCREEN_FRAME : undefined}>
           <color attach="background" args={[palette.bg]} />
-          <Gap terrain={terrain} isWater={fs.isWater} cellDong={cellArea} districts={areas} dongs={areas} hyeol={fs.spot}
-            live={gapMaps.live} actual={gapMaps.actual} base="stack" style="volume" shape="hex" look="lines" mark="fill"
-            liveFill="blue" hyeolLine="path" volumeOpacity={0.45} spread={spread} palette={palette} onSpread={wheelSpread}
-            picked={mark} twin={null} place={city.place} far={city.far} control={control}
-            onPickCell={(col, row) => {
-              const k = cellArea[Math.min(terrain.rows - 1, Math.max(0, row)) * terrain.cols + Math.min(terrain.cols - 1, Math.max(0, col))];
-              setPick(k >= 0 && gapMaps.actual.has(k) ? k : null);
-            }} />
+          {model && (
+            <Blocks terrain={terrain} isWater={fs.isWater} cellArea={cellArea} areas={areas} model={model} money={city.money}
+              spread={spread} onSpread={wheelSpread} palette={palette} picked={pick} onPick={setPick} control={control}
+              areaName={(k) => areaName[k]} columns={columns} buyLook={buyLook} cells={cells} waterBelow={city.waterBelow} rivers={rivers} />
+          )}
         </Canvas>
       ) : (
         <p className={styles.loading}>{error || status}</p>
       )}
+
+      {/* The formula, always on the map: the numbers fill up as the hands open (as in Seoul). */}
+      {model && role !== "ipad" && terrain && ((m) => {
+        const avg = (f: (d: (typeof m.dongs)[number]) => number) => m.dongs.reduce((t, d) => t + f(d), 0) / (m.dongs.length || 1);
+        const actual = mine ? mine.actual : avg((d) => d.actual), lv = mine ? mine.live : avg((d) => d.live);
+        const buy = actual - lv, s = Math.min(1, Math.max(0, spread));
+        return (
+          <div style={{ ...(role === "screen" ? SCREEN_FRAME : { position: "absolute", inset: 0 }), pointerEvents: "none" }}>
+            <p className={styles.formula}>
+              <span>{mine ? areaName[mine.dong] : `${city.name} 평균`} · 한 채</span>
+              실거래가 <b>{city.money(actual * s)}</b> − <span style={{ color: palette.live }}>살기 값 <b>{city.money(lv * s)}</b></span>
+              {" = "}<span style={{ color: palette.buy }}>사기 값 <b>{city.money(buy * s)}</b> ({Math.round((buy / actual) * 100 * s)}%)</span>
+            </p>
+          </div>
+        );
+      })(model)}
 
       {role !== "screen" && <aside className={styles.panel} style={panelOpen ? undefined : { width: "auto" }}>
         <h1 style={{ display: "flex", justifyContent: "space-between" }}>
@@ -259,8 +275,8 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
               <button className={city.key === "london" ? styles.active : ""} onClick={() => goTo("london")}>런던</button>
             </div>
             <p className={styles.small}>
-              서울과 같은 세 레이어예요. 1 현실 땅, 2 살기 값(풍수로 계산), 3 실거래가. 그 사이 청색이 살기, 금색이 사기예요.
-              두 손이나 마우스 휠, 아래 막대로 레이어를 벌리고, {city.area}을(를) 고르면 그곳의 살기 값과 사기 값이 보여요.
+              서울과 같은 지도예요. 현실 땅 위에 실거래가가 기둥으로 솟아요. 땅 색 부분이 살기 값(풍수로 계산), 금색이 사기 값이에요.
+              두 손이나 마우스 휠, 아래 막대로 손을 벌리듯 기둥을 올리고, {city.area}을(를) 고르면 그곳의 살기 값과 사기 값이 보여요.
             </p>
             <label className={styles.slider}>
               레이어 벌리기
@@ -317,7 +333,7 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
             {ranking.map((d) => (
               <li key={d.dong} className={pick === d.dong ? styles.active : ""} onClick={() => setPick(d.dong)}>
                 <span>{areaName[d.dong]}</span>
-                <i><b style={{ width: `${(d.live / d.actual) * 100}%`, background: palette.blue }} /><b style={{ flex: 1, background: palette.buy }} /></i>
+                <i><b style={{ width: `${(d.live / d.actual) * 100}%`, background: palette.live }} /><b style={{ flex: 1, background: palette.buy }} /></i>
                 <em>{city.money(d.actual)}</em>
               </li>
             ))}

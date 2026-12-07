@@ -6,13 +6,13 @@ import { MODERN, computeModern, modernTotal, type Deal, type ModernData, type Mo
 import { CityMap, SCREEN_FRAME } from "./CityMap";
 import type { CityKey } from "./cities";
 import { Exploded, type Sheet } from "./Exploded";
-import { Blocks } from "./Blocks";
+import { Blocks, COLUMN_STYLES, type BuyLook, type ColumnStyle } from "./Blocks";
 import { Breakdown, Layers } from "./Layers";
 import { Gap, type GapControl, type GapStyle, type HyeolLine, type LayerBase, type LayerLook, type LiveFill, type PickMark, type PostShape } from "./Gap";
 import { useHands, type HandActions, type HandStatus, type Point, type SpreadAxis } from "./hands";
 import { useShared, useSync, type Role } from "./sync";
 import { PALETTES } from "./palettes";
-import { eok84, priceModel, twinOf, type Feature, type TwinMethod } from "./price";
+import { cellValues, eok84, priceModel, twinOf, type Feature, type TwinMethod } from "./price";
 import { CRITERIA, computeScores, totalScore, type CriterionKey, type Scores, type Weights } from "./fengshui";
 import { districtOfCells, loadDistricts, loadDongs, loadStreetMap, type District } from "./modern";
 import { COLOR_STOPS, COMPARE_KEY, paint, paintCompare, Scene, type Show, type Spot } from "./Scene";
@@ -146,6 +146,8 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   const [exploded, setExploded] = useShared(sync, "exploded", false);
   const [hoverSheet, setHoverSheet] = useState<string | null>(null);
   const [gapStyle, setGapStyle] = useShared<GapView>(sync, "gapView", "blocks");
+  const [columnStyle, setColumnStyle] = useShared<ColumnStyle>(sync, "columnStyle", "dense"); // how the price stands (Blocks.tsx)
+  const [buyLook, setBuyLook] = useShared<BuyLook>(sync, "buyLook", "solid");
   const [postShape, setPostShape] = useShared<PostShape>(sync, "postShape", "hex");
   const [liveFill, setLiveFill] = useShared<LiveFill>(sync, "liveFill", "blue");
   const [layerBase, setLayerBase] = useShared<LayerBase>(sync, "layerBase", "stack");
@@ -447,6 +449,11 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   useEffect(() => { if (role === "ipad" && sync.connected) sync.send("needFit"); }, [role, sync]);
   const fit = role === "ipad" ? screenFit ?? ownFit : ownFit;
   const model = fit?.model ?? null;
+  // Each 100 m cell's own 살기 값 and price (cellValues in price.ts), for the finer pillar styles
+  const cells = useMemo(() => {
+    if (!model || !terrain || !cellDong || role === "ipad") return null;
+    return cellValues(model, gapFeatures.map((f) => valuesFor(f.key)), cellDong, dongs.length, fs?.isWater);
+  }, [model, terrain, cellDong, dongs, role, gapFeatures, fs, mo]); // eslint-disable-line react-hooks/exhaustive-deps
   const gapMaps = useMemo(() => ({
     live: new Map(model?.dongs.map((d) => [d.dong, d.live]) ?? []),
     actual: new Map(model?.dongs.map((d) => [d.dong, d.actual]) ?? []),
@@ -553,7 +560,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
     return (
       <>
         <CityMap city={city} role={role} spread={spread} onSpread={setSpread} pick={cityPick} onPick={setCityPick}
-          onCity={chooseCity} control={gapControl}
+          onCity={chooseCity} control={gapControl} columns={columnStyle} buyLook={buyLook}
           link={role === "solo" ? undefined : { text: `${role === "screen" ? "스크린" : "아이패드"} · ${sync.status}`, connected: sync.connected }} />
         {role !== "screen" && handsDock}
         <div ref={cursorEl} className={styles.handCursor} style={{ display: "none", color: palette.mark }}><i /><span ref={cursorName} /></div>
@@ -579,7 +586,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
             cellDong && fsTotal && (gapStyle === "blocks" ? (model && (
               <Blocks terrain={terrain} isWater={fs.isWater} cellArea={cellDong} areas={dongs} model={model} money={eokText}
                 spread={spread} onSpread={wheelSpread} palette={palette} picked={gapPick} onPick={setGapPick} control={gapControl}
-                groundMap={show.satellite ? satelliteMap : null} areaName={(k) => dongs[k].name} />
+                groundMap={show.satellite ? satelliteMap : null} areaName={(k) => dongs[k].name} columns={columnStyle} buyLook={buyLook} cells={cells} />
             )) : gapStyle === "layers" ? (model && (
               <Layers terrain={terrain} isWater={fs.isWater} cellArea={cellDong} areas={dongs} model={model} money={eokText}
                 spread={spread} onSpread={wheelSpread} palette={palette} picked={gapPick} onPick={setGapPick} control={gapControl}
@@ -673,6 +680,22 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
                 <button key={k} className={gapStyle === k ? styles.active : ""} onClick={() => setGapStyle(k)}>{label}</button>
               ))}
             </div>
+            {gapStyle === "blocks" && (
+              <>
+                <h2>Tweak · 기둥 방식</h2>
+                <div className={styles.tabs}>
+                  {COLUMN_STYLES.map(([k, label]) => (
+                    <button key={k} className={columnStyle === k ? styles.active : ""} onClick={() => setColumnStyle(k)}>{label}</button>
+                  ))}
+                </div>
+                <p className={styles.small}>{COLUMN_STYLES.find(([k]) => k === columnStyle)?.[2]}</p>
+                <h2>Tweak · 사기 표현</h2>
+                <div className={styles.tabs}>
+                  <button className={buyLook === "glass" ? styles.active : ""} onClick={() => setBuyLook("glass")}>유리 (반투명)</button>
+                  <button className={buyLook === "solid" ? styles.active : ""} onClick={() => setBuyLook("solid")}>금 (불투명)</button>
+                </div>
+              </>
+            )}
             {gapStyle === "columns" && (
               <div className={styles.tabs}>
                 {POST_SHAPES.map(([k, label]) => (

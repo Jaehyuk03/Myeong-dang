@@ -16,14 +16,14 @@ import { loadTerrain, type Bounds, type Terrain } from "./terrain";
 //   - Edge: the picture is see-through outside the city's areas, so the cut follows the real border.
 //   - Thickness: a wall under every border edge, from the ground down to −THICK.
 
-const CELL = 40; // metres per grid point
+const CELL = 40; // metres per grid point (more for a bigger city: at most about 1000 points across)
 const THICK = 0.9; // world units below sea level
-const WATER_BELOW = 12; // metres: lower than this and flat = the Han (upstream of the Jamsil weir it sits higher)
+const WATER_BELOW = 12; // metres: lower than this and flat = the Han (upstream of the Jamsil weir it sits higher). Other cities pass their own.
 const FLAT = Math.tan((1.5 * Math.PI) / 180); // flatter than 1.5°
 
 type Ring = [number, number][];
 
-export function Ground({ bounds, areas, width, palette, groundMap, onClick, meshRef }: {
+export function Ground({ bounds, areas, width, palette, groundMap, onClick, meshRef, waterBelow = WATER_BELOW, rivers }: {
   bounds: Bounds;
   areas: District[];
   width: number; // world units across the longer side
@@ -31,15 +31,22 @@ export function Ground({ bounds, areas, width, palette, groundMap, onClick, mesh
   groundMap?: { canvas: HTMLCanvasElement; uv: Float32Array; cols: number; rows: number } | null; // satellite photo (optional)
   onClick?: (e: import("@react-three/fiber").ThreeEvent<MouseEvent>) => void;
   meshRef?: React.Ref<THREE.Mesh>;
+  waterBelow?: number;
+  // Water found another way (the 풍수 grid's rivers, found by their flow), added to the low and flat ground.
+  // London needs it: the Thames is tidal and sits at about sea level, like much of the land beside it.
+  rivers?: { mask: Uint8Array; cols: number; rows: number } | null;
 }) {
   const [hi, setHi] = useState<Terrain | null>(null);
-  useEffect(() => { loadTerrain(bounds, CELL).then(setHi); }, [bounds]);
+  const midLat = (bounds.north + bounds.south) / 2;
+  const across = Math.max((bounds.east - bounds.west) * 111320 * Math.cos((midLat * Math.PI) / 180), (bounds.north - bounds.south) * 110540);
+  const cell = Math.max(CELL, Math.ceil(across / 1000));
+  useEffect(() => { loadTerrain(bounds, cell).then(setHi); }, [bounds, cell]);
 
   const built = useMemo(() => {
     if (!hi) return null;
     const { cols, rows, height } = hi;
-    const metres = Math.max(cols, rows) * CELL;
-    const W = (cols * CELL * width) / metres, D = (rows * CELL * width) / metres;
+    const metres = Math.max(cols, rows) * cell;
+    const W = (cols * cell * width) / metres, D = (rows * cell * width) / metres;
     const up = (EXAGGERATE * width) / metres; // world units per metre of height
     const h = (c: number, r: number) => Math.max(0, height[Math.min(rows - 1, Math.max(0, r)) * cols + Math.min(cols - 1, Math.max(0, c))]);
     // Height between grid points (gx, gy in grid units)
@@ -80,8 +87,10 @@ export function Ground({ bounds, areas, width, palette, groundMap, onClick, mesh
     // Water on the grid: low and flat. Then blended between grid points and cut at one half: a smooth river edge.
     const raw = new Float32Array(cols * rows);
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-      const slope = Math.hypot(h(c + 1, r) - h(c - 1, r), h(c, r + 1) - h(c, r - 1)) / (2 * CELL);
-      raw[r * cols + c] = h(c, r) < WATER_BELOW && slope < FLAT ? 1 : 0;
+      const slope = Math.hypot(h(c + 1, r) - h(c - 1, r), h(c, r + 1) - h(c, r - 1)) / (2 * cell);
+      raw[r * cols + c] = h(c, r) < waterBelow && slope < FLAT ? 1 : 0;
+      // The same place on the other grid (both cover the same bounds)
+      if (rivers && rivers.mask[Math.floor(((r + 0.5) / rows) * rivers.rows) * rivers.cols + Math.floor(((c + 0.5) / cols) * rivers.cols)]) raw[r * cols + c] = 1;
     }
     // Averaged over 200 m around each point: lone specks (a flat field, a bridge) vanish, small holes fill in.
     const R = 2, wet = new Float32Array(cols * rows);
@@ -148,7 +157,7 @@ export function Ground({ bounds, areas, width, palette, groundMap, onClick, mesh
     walls.setAttribute("position", new THREE.BufferAttribute(new Float32Array(wall), 3));
     walls.computeVertexNormals();
     return { surface, texture, alpha, walls };
-  }, [hi, areas, bounds, width, palette, groundMap]);
+  }, [hi, areas, bounds, width, palette, groundMap, cell, waterBelow, rivers]);
   useEffect(() => () => { if (built) { built.surface.dispose(); built.texture.dispose(); built.alpha.dispose(); built.walls.dispose(); } }, [built]);
 
   const photo = useMemo(() => {

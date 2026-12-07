@@ -36,6 +36,11 @@ export type PriceModel = {
   base: number; // see above, same unit as actual
   features: Feature[];
   r2: number; // how much of the price differences the features explain (0–1)
+  // The 살기 rule, for any place (not only a 동): 살기 값 = exp(start + Σ weight × (x − mean) / spread), x = that place's
+  // 살기 features. Numbers only, so it can travel to the iPad. See liveAt().
+  liveRule: { start: number; terms: { j: number; weight: number; mean: number; spread: number }[] };
+  // Every feature's weight (log price for one deviation more), for cellValues().
+  priceRule: { j: number; weight: number; spread: number }[];
   deals: number;
   coefficients: { label: string; side: string; percent: number }[]; // % price change for one standard deviation more
 };
@@ -140,10 +145,16 @@ export function priceModel(
   }
 
   const pct = (x: number) => (Math.exp(x) - 1) * 100;
+  const liveRule = {
+    start: yMean + features.reduce((t, f, j) => t + (f.side === "buy" ? b[j] * plain[j] : 0), 0),
+    terms: features.flatMap((f, j) => (f.side === "live" ? [{ j, weight: b[j], mean: mu[j], spread: sd[j] }] : [])),
+  };
   return {
     dongs,
     base,
     features,
+    liveRule,
+    priceRule: features.map((_, j) => ({ j, weight: b[j], spread: sd[j] })),
     r2: 1 - ssRes / ssTot,
     deals: used.length,
     coefficients: [
@@ -176,3 +187,40 @@ export function twinOf(model: PriceModel, dong: number, method: TwinMethod) {
 
 // 만원/m² → the price of an 84 m² flat (국민평형), in 억.
 export const eok84 = (perM2: number) => (perM2 * 84) / 10000;
+
+// 살기 값 of any place from its own features (same order as model.features), e.g. one grid cell instead of a whole 동.
+export function liveAt(model: PriceModel, row: number[]) {
+  const { start, terms } = model.liveRule;
+  return Math.exp(terms.reduce((t, { j, weight, mean, spread }) => t + (weight * (row[j] - mean)) / spread, start));
+}
+
+const SPOT = Math.log(1.4);
+
+// Every grid cell's own 살기 값 and price, for the finer pillars on the map.
+//   살기 값: liveAt() from the cell's own land.
+//   price:   its 동's real price, moved by how much this cell differs from its 동's average on every feature
+//            (a cell by the river in a 동 that mostly isn't costs a little more), within ×1.4 either way.
+// So in every cell, 실거래가 = 살기 + 사기 still holds: 사기 = price − 살기.
+export function cellValues(model: PriceModel, columns: (Float32Array | null)[], cellArea: Int16Array, areaCount: number, isWater?: Uint8Array) {
+  const n = cellArea.length, live = new Float32Array(n), price = new Float32Array(n);
+  // Each 동's average of each feature, over its cells
+  const sum = columns.map(() => new Float64Array(areaCount)), count = new Float64Array(areaCount);
+  for (let i = 0; i < n; i++) {
+    const k = cellArea[i];
+    if (k < 0 || isWater?.[i]) continue; // land only, like the 동 averages the model was fitted on
+    count[k]++;
+    columns.forEach((col, j) => { sum[j][k] += col?.[i] ?? 0; });
+  }
+  const actual = new Map(model.dongs.map((d) => [d.dong, d.actual]));
+  const row = new Array(columns.length).fill(0);
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < columns.length; j++) row[j] = columns[j]?.[i] ?? 0;
+    live[i] = liveAt(model, row);
+    const k = cellArea[i], a = k >= 0 ? actual.get(k) : undefined;
+    if (a === undefined || !count[k]) continue;
+    const shift = model.priceRule.reduce((t, { j, weight, spread }) => t + (weight * (row[j] - sum[j][k] / count[k])) / spread, 0);
+    // The model was fitted on 동 averages, which vary much less than single cells: so at most ×1.4 or ÷1.4 either way.
+    price[i] = a * Math.exp(Math.min(SPOT, Math.max(-SPOT, shift)));
+  }
+  return { live, price };
+}
