@@ -5,9 +5,10 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CITIES, type City, type CityKey } from "./cities";
 import { computeScores, type Scores } from "./fengshui";
-import { Gap } from "./Gap";
+import { Gap, type GapControl } from "./Gap";
 import { districtOfCells, type District } from "./modern";
 import { PALETTES } from "./palettes";
+import type { Role } from "./sync";
 import { priceModel, type Feature } from "./price";
 import { latLonToCell, loadTerrain, type Terrain } from "./terrain";
 import styles from "./page.module.css";
@@ -78,7 +79,20 @@ const FEATURES: Feature[] = [
   { key: "station", label: "역세권", side: "buy" },
 ];
 
-export function CityMap({ city: cityKey }: { city: CityKey }) {
+// role: "solo" = /nyc or /london alone; "screen" = the map only; "ipad" = the panel only.
+// On the screen and the iPad, MyeongdangMap hands in the shared spread, pick and city (so they follow the relay and the hands).
+type Shared<T> = React.Dispatch<React.SetStateAction<T>>;
+export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, onSpread, pick: sharedPick, onPick, onCity, control, link }: {
+  city: CityKey;
+  role?: Role;
+  spread?: number;
+  onSpread?: Shared<number>;
+  pick?: number | null;
+  onPick?: Shared<number | null>;
+  onCity?: (city: "seoul" | CityKey) => void;
+  control?: React.RefObject<GapControl | null>;
+  link?: { text: string; connected: boolean };
+}) {
   const city = CITIES[cityKey];
   const router = useRouter();
   const [terrain, setTerrain] = useState<Terrain | null>(null);
@@ -89,11 +103,14 @@ export function CityMap({ city: cityKey }: { city: CityKey }) {
   const [deals, setDeals] = useState<CityDeal[]>([]);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
-  const [spread, setSpread] = useState(0.6);
-  const [pick, setPick] = useState<number | null>(null);
+  const [ownSpread, setOwnSpread] = useState(0.6);
+  const [ownPick, setOwnPick] = useState<number | null>(null);
+  const spread = sharedSpread ?? ownSpread, setSpread = onSpread ?? setOwnSpread;
+  const pick = sharedPick !== undefined ? sharedPick : ownPick, setPick = onPick ?? setOwnPick;
+  const goTo = (c: "seoul" | CityKey) => (onCity ? onCity(c) : router.push(c === "seoul" ? "/" : `/${c}`));
   const [panelOpen, setPanelOpen] = useState(true);
   const palette = PALETTES[1]; // 백자 · 백먹금, as in Seoul
-  const wheelSpread = useCallback((dy: number) => setSpread((s) => Math.min(1, Math.max(0, s + dy * 0.0015))), []);
+  const wheelSpread = useCallback((dy: number) => setSpread((s) => Math.min(1, Math.max(0, s + dy * 0.0015))), [setSpread]);
 
   useEffect(() => {
     const api = (data: string) => fetch(`/api/city?city=${city.key}&data=${data}`).then((r) => r.json()).then((j) => {
@@ -192,14 +209,17 @@ export function CityMap({ city: cityKey }: { city: CityKey }) {
     .map((c) => `${c.label} ${c.percent > 0 ? "+" : ""}${c.percent.toFixed(1)}%`).join(", ") || "없음";
 
   return (
-    <main className={styles.container}>
-      {terrain && fs && cellArea ? (
+    <main className={`${styles.container} ${role === "ipad" ? styles.ipad : ""}`}>
+      {link && <p className={`${styles.link} ${link.connected ? styles.linked : ""}`}>{link.text}</p>}
+      {role === "ipad" ? (
+        <p className={styles.loading}>{error || status || `지도는 스크린에 보여요 (${city.name}).`}</p>
+      ) : terrain && fs && cellArea ? (
         <Canvas dpr={[1, 2]} camera={{ position: [0, 22, 28], fov: 45 }}>
           <color attach="background" args={[palette.bg]} />
           <Gap terrain={terrain} isWater={fs.isWater} cellDong={cellArea} districts={areas} dongs={areas} hyeol={fs.spot}
             live={gapMaps.live} actual={gapMaps.actual} base="stack" style="volume" shape="hex" look="lines" mark="fill"
             liveFill="blue" hyeolLine="path" volumeOpacity={0.45} spread={spread} palette={palette} onSpread={wheelSpread}
-            picked={mark} twin={null} place={city.place} far={city.far}
+            picked={mark} twin={null} place={city.place} far={city.far} control={control}
             onPickCell={(col, row) => {
               const k = cellArea[Math.min(terrain.rows - 1, Math.max(0, row)) * terrain.cols + Math.min(terrain.cols - 1, Math.max(0, col))];
               setPick(k >= 0 && gapMaps.actual.has(k) ? k : null);
@@ -209,7 +229,7 @@ export function CityMap({ city: cityKey }: { city: CityKey }) {
         <p className={styles.loading}>{error || status}</p>
       )}
 
-      <aside className={styles.panel} style={panelOpen ? undefined : { width: "auto" }}>
+      {role !== "screen" && <aside className={styles.panel} style={panelOpen ? undefined : { width: "auto" }}>
         <h1 style={{ display: "flex", justifyContent: "space-between" }}>
           {panelOpen && <span>명당 · {city.name}</span>}
           <button className={styles.explode} style={{ width: "auto", marginTop: 0 }} onClick={() => setPanelOpen(!panelOpen)}>
@@ -219,9 +239,9 @@ export function CityMap({ city: cityKey }: { city: CityKey }) {
         {panelOpen && (
           <>
             <div className={styles.tabs}>
-              <button onClick={() => router.push("/")}>서울</button>
-              <button className={city.key === "nyc" ? styles.active : ""} onClick={() => router.push("/nyc")}>뉴욕</button>
-              <button className={city.key === "london" ? styles.active : ""} onClick={() => router.push("/london")}>런던</button>
+              <button onClick={() => goTo("seoul")}>서울</button>
+              <button className={city.key === "nyc" ? styles.active : ""} onClick={() => goTo("nyc")}>뉴욕</button>
+              <button className={city.key === "london" ? styles.active : ""} onClick={() => goTo("london")}>런던</button>
             </div>
             <p className={styles.small}>
               서울과 같은 세 레이어예요. 1 현실 땅, 2 살기 값(풍수로 계산), 3 실거래가. 그 사이 청색이 살기, 금색이 사기예요.
@@ -275,7 +295,7 @@ export function CityMap({ city: cityKey }: { city: CityKey }) {
             <p className={styles.small}>데이터 (실시간 API): {city.sources}</p>
           </>
         )}
-      </aside>
+      </aside>}
     </main>
   );
 }

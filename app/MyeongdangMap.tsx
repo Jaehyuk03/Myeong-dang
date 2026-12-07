@@ -3,6 +3,8 @@
 import { Canvas } from "@react-three/fiber";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MODERN, computeModern, modernTotal, type Deal, type ModernData, type ModernKey, type ModernScores, type School } from "./capital";
+import { CityMap } from "./CityMap";
+import type { CityKey } from "./cities";
 import { Exploded, type Sheet } from "./Exploded";
 import { Gap, type GapControl, type GapStyle, type HyeolLine, type LayerBase, type LayerLook, type LiveFill, type PickMark, type PostShape } from "./Gap";
 import { useHands, type HandActions, type HandStatus, type Point } from "./hands";
@@ -198,6 +200,10 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   const [calibrated, setCalibrated] = useState("");
   const [twinMethod, setTwinMethod] = useShared<TwinMethod>(sync, "twinMethod", "price");
   const [lifeIsLive, setLifeIsLive] = useShared(sync, "lifeIsLive", false); // 생활 on the 살기 side?
+  // Which city the screen shows. New York and London are CityMap.tsx; spread, pick and the hands carry over.
+  const [city, setCity] = useShared<"seoul" | CityKey>(sync, "city", "seoul");
+  const [cityPick, setCityPick] = useShared<number | null>(sync, "cityPick", null);
+  const chooseCity = (c: "seoul" | CityKey) => { setCity(c); setCityPick(null); };
   const [gapPick, setGapPick] = useShared<number | null>(sync, "gapPick", null); // picked 동 in the 살기 · 사기 view
 
   // 1. Terrain → 풍수 scores → borders → street map. 2. Live places + schools. 3. Live sales, every minute.
@@ -456,6 +462,14 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   const weights = system === "풍수" ? CRITERIA : MODERN;
   const tab = layer === "compare" ? "compare" : layer.slice(0, 3);
 
+  if (city !== "seoul") {
+    return (
+      <CityMap city={city} role={role} spread={spread} onSpread={setSpread} pick={cityPick} onPick={setCityPick}
+        onCity={chooseCity} control={gapControl}
+        link={role === "solo" ? undefined : { text: `${role === "screen" ? "스크린" : "아이패드"} · ${sync.status}`, connected: sync.connected }} />
+    );
+  }
+
   return (
     <main className={`${styles.container} ${role === "ipad" ? styles.ipad : ""}`}>
       {role !== "solo" && (
@@ -506,6 +520,11 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
       <div className={`${styles.drawer} ${panelOpen ? "" : styles.folded}`}>
       <aside className={`${styles.panel} ${styles.leftPanel}`}>
         <h1>명당 지도 · 서울</h1>
+        <div className={styles.tabs}>
+          <button className={styles.active}>서울</button>
+          <button onClick={() => chooseCity("nyc")}>뉴욕</button>
+          <button onClick={() => chooseCity("london")}>런던</button>
+        </div>
         <div className={styles.tabs}>
           {[["fs:", "fs:total", "풍수 명당"], ["mo:", "mo:total", "현대 명당"], ["compare", "compare", "비교"], ["gap", "gap", "살기·사기"]].map(([t, k, label]) => (
             <button key={k} disabled={k !== "fs:total" && !mo} className={tab === t ? styles.active : ""}
