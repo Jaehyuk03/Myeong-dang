@@ -653,20 +653,20 @@
   display: none;
 }
 
+/* New York / London: the left panel is a direct child of main (Seoul's sits in the drawer) */
 .ipad > .panel {
   top: 12px;
   left: 12px;
-  right: 12px;
   bottom: 12px;
-  width: auto !important;
+  width: calc(50% - 18px) !important;
   max-height: none;
-  column-width: 340px;
-  column-gap: 28px;
+  box-sizing: border-box;
 }
 
 .ipad > .right {
   left: calc(50% + 6px);
-  column-width: auto;
+  right: 12px;
+  width: auto !important;
   transform: none;
 }
 

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CITIES, type City, type CityKey } from "./cities";
 import { computeScores, type Scores } from "./fengshui";
+import { Breakdown } from "./Layers";
 import { Gap, type GapControl } from "./Gap";
 import { districtOfCells, type District } from "./modern";
 import { PALETTES } from "./palettes";
@@ -108,6 +109,9 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
   const [stations, setStations] = useState<Station[] | null>(null);
   const [deals, setDeals] = useState<CityDeal[]>([]);
   const [status, setStatus] = useState("");
+  // The demo opens with the data saved by `pnpm save:cities` (public/data); "실시간으로 다시 받기" asks the live APIs.
+  const [live, setLive] = useState(false);
+  const [savedAt, setSavedAt] = useState("");
   const [error, setError] = useState("");
   const [ownSpread, setOwnSpread] = useState(0.6);
   const [ownPick, setOwnPick] = useState<number | null>(null);
@@ -119,10 +123,13 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
   const wheelSpread = useCallback((dy: number) => setSpread((s) => Math.min(1, Math.max(0, s + dy * 0.0015))), [setSpread]);
 
   useEffect(() => {
-    const api = (data: string) => fetch(`/api/city?city=${city.key}&data=${data}`).then((r) => r.json()).then((j) => {
-      if (j.error) throw new Error(j.error);
-      return j[data];
-    });
+    const api = (data: string) => fetch(live ? `/api/city?city=${city.key}&data=${data}` : `/data/${city.key}-${data}.json`)
+      .then((r) => r.json()).then((j) => {
+        if (j.error) throw new Error(j.error);
+        if (j.savedAt) setSavedAt(j.savedAt.slice(0, 10));
+        return j[data];
+      });
+    setDeals([]); setError("");
     setStatus(`${city.name} 지형 불러오는 중…`);
     loadTerrain(city.bounds, CELL_METERS)
       .then(async (t) => {
@@ -139,7 +146,7 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
       .catch((e) => setError(String(e)));
     api("stations").then(setStations).catch((e) => setError(String(e)));
     api("deals").then(setDeals).catch((e) => setError(String(e)));
-  }, [city]);
+  }, [city, live]);
 
   const mo = useMemo(() => (terrain && fs && stations ? modernOf(terrain, fs, city, stations) : null), [terrain, fs, stations, city]);
 
@@ -238,9 +245,11 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
       {role !== "screen" && <aside className={styles.panel} style={panelOpen ? undefined : { width: "auto" }}>
         <h1 style={{ display: "flex", justifyContent: "space-between" }}>
           {panelOpen && <span>명당 · {city.name}</span>}
-          <button className={styles.explode} style={{ width: "auto", marginTop: 0 }} onClick={() => setPanelOpen(!panelOpen)}>
-            {panelOpen ? "접기" : "펴기"}
-          </button>
+          {role === "solo" && (
+            <button className={styles.explode} style={{ width: "auto", marginTop: 0 }} onClick={() => setPanelOpen(!panelOpen)}>
+              {panelOpen ? "접기" : "펴기"}
+            </button>
+          )}
         </h1>
         {panelOpen && (
           <>
@@ -251,7 +260,7 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
             </div>
             <p className={styles.small}>
               서울과 같은 세 레이어예요. 1 현실 땅, 2 살기 값(풍수로 계산), 3 실거래가. 그 사이 청색이 살기, 금색이 사기예요.
-              마우스 휠이나 아래 막대로 레이어를 벌리고, {city.area}을(를) 누르면 그곳의 살기 값과 사기 값이 보여요.
+              두 손이나 마우스 휠, 아래 막대로 레이어를 벌리고, {city.area}을(를) 고르면 그곳의 살기 값과 사기 값이 보여요.
             </p>
             <label className={styles.slider}>
               레이어 벌리기
@@ -259,30 +268,23 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
               <b>{Math.round(spread * 100)}</b>
             </label>
             {(status || error) && <p className={styles.small}>{error || status}</p>}
-            {!error && !deals.length && <p className={styles.small}>실거래 불러오는 중… (런던은 처음 한 번 40초쯤)</p>}
+            {!error && !deals.length && <p className={styles.small}>실거래 불러오는 중…{live && " (런던은 40초쯤)"}</p>}
 
-            {mine && (
-              <>
-                <h2>{areaName[mine.dong]}</h2>
-                <ul className={styles.list}>
-                  <li>실거래가 (한 채, 같은 조건) <b>{city.money(mine.actual)}</b></li>
-                  <li style={{ color: palette.blue }}>살기 값 · 풍수 <b>{city.money(mine.live)}</b></li>
-                  <li style={{ color: palette.buy }}>사기 값 <b>{city.money(mine.buy)} ({Math.round((mine.buy / mine.actual) * 100)}%)</b></li>
-                  <li>거래 <b>{mine.deals}건</b></li>
-                </ul>
-              </>
+            {model && (
+              <div className={styles.card}>
+                <h2>살기 값은 어떻게?</h2>
+                <ol>
+                  <li>{city.name} 실거래 {model.deals.toLocaleString()}건으로, 집값을 그 집이 가진 조건들의 값으로 나눠요 (헤도닉 가격 모델).</li>
+                  <li>살기 값 = 땅(풍수 다섯 기준·물가·남향)은 그대로, 역세권·일자리만 {city.name}의 평범한 곳 수준으로 낮춘 값.</li>
+                  <li>사기 값 = 실거래가 − 살기 값.</li>
+                </ol>
+                <h2>{mine ? `${areaName[mine.dong]} · 거래 ${mine.deals}건` : `${city.name} 평균`} · 한 채</h2>
+                <Breakdown model={model} area={pick} money={city.money} palette={palette} className={styles.partBars} />
+              </div>
             )}
 
             {model && fit && (
               <>
-                <h2>사기 값이 가장 큰 곳</h2>
-                <ul className={styles.list}>
-                  {ranking.slice(0, 8).map((d) => (
-                    <li key={d.dong} style={{ cursor: "pointer", fontWeight: d.dong === pick ? 700 : 400 }} onClick={() => setPick(d.dong)}>
-                      {areaName[d.dong]} <b>{Math.round((d.buy / d.actual) * 100)}%</b>
-                    </li>
-                  ))}
-                </ul>
                 <h2>{city.name}의 시장도 풍수에 값을 매길까?</h2>
                 <ul className={styles.list}>
                   <li>집의 종류만으로 <b>{Math.round(fit.r2Flat * 100)}%</b></li>
@@ -290,18 +292,38 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
                   <li>+ 역세권·일자리 <b>{Math.round(model.r2 * 100)}%</b></li>
                 </ul>
                 <p className={styles.small}>
-                  실거래 {model.deals.toLocaleString()}건, {city.area} {model.dongs.length}곳. 값을 더 쳐주는 풍수: {percent("살기", 1)}.
-                  깎는 풍수: {percent("살기", -1)}. 사기 조건: {percent("사기", 1)}.
-                </p>
-                <p className={styles.small}>
+                  값을 더 쳐주는 풍수: {percent("살기", 1)}. 깎는 풍수: {percent("살기", -1)}. 사기 조건: {percent("사기", 1)}.
                   등기 자료에 면적이 없어서 ㎡당이 아니라 한 채 값으로 계산했어요. 학군·생활 조건은 아직 없어요.
                 </p>
               </>
             )}
-            <p className={styles.small}>데이터 (실시간 API): {city.sources}</p>
+            <p className={styles.small}>
+              데이터: {live ? "실시간 API" : `저장본 (${savedAt || "…"} 받음)`} · {city.sources}
+            </p>
+            <div className={styles.tabs}>
+              <button className={live ? "" : styles.active} onClick={() => setLive(false)}>저장된 데이터</button>
+              <button className={live ? styles.active : ""} onClick={() => setLive(true)}>실시간으로 다시 받기</button>
+            </div>
           </>
         )}
       </aside>}
+
+      {/* Right: every area, most 사기 first, with its 살기 | 사기 bar. Click to pick. */}
+      {role !== "screen" && panelOpen && model && (
+        <aside className={`${styles.panel} ${styles.right}`}>
+          <h2>사기 비율이 높은 곳 → 낮은 곳</h2>
+          <p className={styles.small}>한 채 실거래가 · 막대 = 살기 | 사기</p>
+          <ul className={styles.gapList}>
+            {ranking.map((d) => (
+              <li key={d.dong} className={pick === d.dong ? styles.active : ""} onClick={() => setPick(d.dong)}>
+                <span>{areaName[d.dong]}</span>
+                <i><b style={{ width: `${(d.live / d.actual) * 100}%`, background: palette.blue }} /><b style={{ flex: 1, background: palette.buy }} /></i>
+                <em>{city.money(d.actual)}</em>
+              </li>
+            ))}
+          </ul>
+        </aside>
+      )}
     </main>
   );
 }

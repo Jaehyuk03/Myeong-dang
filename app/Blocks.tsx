@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { GapControl } from "./Gap";
-import { groundGeometry } from "./Layers";
+import { Ground, heightScale } from "./Ground";
 import type { District } from "./modern";
 import type { Palette } from "./palettes";
 import type { PriceModel } from "./price";
@@ -20,11 +20,10 @@ import type { Terrain } from "./terrain";
 //   a picked 동    → its column breaks into its parts, which fly out to the right as a waterfall:
 //                    기본 땅값 + six 살기 parts = 살기 값, four 사기 parts + 설명 안 되는 몫 = 사기 값, then 실거래가.
 //
-// Only the ground (layer 1) has relief; the blocks stand on a flat floor just above it.
+// Layer 1 is the ground (Ground.tsx). Each 동's blocks stand on its own ground (its average height), and grow out of it:
+// with the hands together nothing but the ground is there.
 
 const WIDTH = 30; // world units across the longer side of the city
-const RELIEF = 1.6; // world units for the highest ground
-const FLOOR = RELIEF + 0.08; // where the blocks stand
 const HEIGHT = 10; // world units for the highest real price
 const GAP = 0.35; // world units between the 살기 block and the 사기 block, fully open
 const SHRINK = 0.86; // each 동 a little smaller than its border, so neighbours read as separate bars
@@ -34,6 +33,17 @@ const SHOW = 11; // world units for the picked 동's whole price in the waterfal
 
 type Ring = [number, number][];
 type Piece = { label: string; value: number; tone: "live" | "buy" | "other"; sum?: boolean };
+
+// The blocks are built fully open. This bit of shader moves every point to base + height × open, so one number
+// (the uniform "open") raises the whole city at once, each 동 from its own ground ("base").
+function growFromBase(material: THREE.Material, open: { value: number }) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.open = open;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute float base;\nuniform float open;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed.y = base + transformed.y * open;");
+  };
+}
 
 const smooth = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 
@@ -72,7 +82,7 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
     return () => el.removeEventListener("wheel", wheel, { capture: true });
   }, [gl, onSpread]);
   // Low and close: the screen is a wide band (1920 × 602), so the city fills its height.
-  useEffect(() => { camera.position.set(-1, 13, 21); camera.lookAt(0, 3, 0); }, [camera]);
+  useEffect(() => { camera.position.set(-1, 14, 24); camera.lookAt(0, 2, 0); }, [camera]);
 
   const toWorld = (lon: number, lat: number): [number, number] =>
     [((lon - bounds.west) / (bounds.east - bounds.west) - 0.5) * W, ((bounds.north - lat) / (bounds.north - bounds.south) - 0.5) * D];
@@ -98,10 +108,18 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
     return g;
   };
 
-  // ---- All blocks as one mesh. Heights are built at full open; the mesh is squashed by the spread. ----
+  // Where each 동 stands: its average ground height, on the ground's scale
+  const up = heightScale(terrain, WIDTH);
+  const baseOf = useMemo(() => {
+    const sum = new Float64Array(areas.length), count = new Float64Array(areas.length);
+    for (let i = 0; i < cellArea.length; i++) if (cellArea[i] >= 0) { sum[cellArea[i]] += Math.max(0, terrain.height[i]); count[cellArea[i]]++; }
+    return Array.from(sum, (v, k) => (count[k] ? (v / count[k]) * up : 0));
+  }, [areas, cellArea, terrain, up]);
+
+  // ---- All blocks as one mesh, built fully open; the shader above raises them with the spread. ----
   const blocks = useMemo(() => {
     const parts: THREE.BufferGeometry[] = [];
-    const outline: number[] = [];
+    const outline: number[] = [], outlineBase: number[] = [];
     for (const d of model.dongs) {
       if (!areas[d.dong]) continue;
       const { shape } = shapeOf(d.dong);
@@ -112,6 +130,7 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
         const n = g.attributes.position.count;
         g.setAttribute("dong", new THREE.BufferAttribute(new Float32Array(n).fill(d.dong), 1));
         g.setAttribute("side", new THREE.BufferAttribute(new Float32Array(n).fill(side), 1));
+        g.setAttribute("base", new THREE.BufferAttribute(new Float32Array(n).fill(baseOf[d.dong]), 1));
         g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
         parts.push(g);
         // The top edge of the block, as lines
@@ -119,6 +138,7 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
         for (let j = 0; j < ring.length; j++) {
           const a = ring[j], b = ring[(j + 1) % ring.length];
           outline.push(a.x, y0 + h, -a.y, b.x, y0 + h, -b.y);
+          outlineBase.push(baseOf[d.dong], baseOf[d.dong]);
         }
       };
       add(hl, 0, 0);
@@ -128,8 +148,9 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
     parts.forEach((g) => g.dispose());
     const lines = new THREE.BufferGeometry();
     lines.setAttribute("position", new THREE.BufferAttribute(new Float32Array(outline), 3));
+    lines.setAttribute("base", new THREE.BufferAttribute(new Float32Array(outlineBase), 1));
     return { mesh, lines };
-  }, [model, areas, top, W, D]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [model, areas, top, W, D, baseOf]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { blocks.mesh.dispose(); blocks.lines.dispose(); }, [blocks]);
 
   // Colours: 살기 = palette.live, 사기 = palette.buy. With a 동 picked, the others fade back.
@@ -146,16 +167,8 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
     color.needsUpdate = true;
   }, [blocks, palette, picked]);
 
-  // ---- The ground: real terrain (satellite photo when it is on) ----------------------------
-  const ground = useMemo(() => groundGeometry(terrain, cellArea, isWater, W, D, RELIEF, palette, groundMap), [terrain, cellArea, isWater, W, D, palette, groundMap]);
-  const groundTexture = useMemo(() => {
-    if (!groundMap) return null;
-    const t = new THREE.CanvasTexture(groundMap.canvas);
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = 8;
-    return t;
-  }, [groundMap]);
-  useEffect(() => () => { ground.dispose(); groundTexture?.dispose(); }, [ground, groundTexture]);
+  // ---- The ground: Ground.tsx; the satellite photo, when it is on, needs the grid it was made for ----
+  const photo = useMemo(() => (groundMap ? { ...groundMap, cols, rows } : null), [groundMap, cols, rows]);
 
   // ---- The picked 동, taken apart -------------------------------------------------------
   const east = useMemo(() => Math.max(...areas.flatMap((a) => (a.ring as Ring).map(([lon, lat]) => toWorld(lon, lat)[0]))), [areas, W, D]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -179,8 +192,8 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
     laid.push({ label: "살기 값", value: mine.live, tone: "live", sum: true, from: 0, to: mine.live, lift: 0, slot });
     laid.push({ label: "실거래가", value: mine.actual, tone: "buy", sum: true, from: mine.live, to: mine.actual, lift: 1, slot });
     const middle = (tone: string) => { const s = laid.filter((p) => !p.sum && (p.tone === tone || (tone === "buy" && p.tone === "other"))).map((p) => p.slot); return (Math.min(...s) + Math.max(...s)) / 2; };
-    return { laid, high, middles: [middle("live"), middle("buy")], ...shapeOf(mine.dong), piece: prism(shapeOf(mine.dong, PIECE).shape) };
-  }, [mine, model, areas, W, D]); // eslint-disable-line react-hooks/exhaustive-deps
+    return { laid, high, base: baseOf[mine.dong], middles: [middle("live"), middle("buy")], ...shapeOf(mine.dong), piece: prism(shapeOf(mine.dong, PIECE).shape) };
+  }, [mine, model, areas, W, D, baseOf]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => pieces?.piece.dispose(), [pieces]);
 
   // ---- Motion -------------------------------------------------------------------------
@@ -188,7 +201,13 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
   const apart = useRef(0); // 0 = the pieces sit in their 동, 1 = they stand in the waterfall
   const glide = useRef(0); // frames left to move the view after a pick (after that, the hands and mouse own the view)
   useEffect(() => { apart.current = 0; glide.current = 120; }, [picked]);
+  const wide = useRef(false); // is the waterfall out? (a 동 picked and the hands open)
   const blockMesh = useRef<THREE.Mesh>(null), blockLines = useRef<THREE.LineSegments>(null);
+  const openUniform = useMemo(() => ({ value: 0 }), []);
+  const blockMaterial = useMemo(() => { const m = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true }); growFromBase(m, openUniform); return m; }, [openUniform]);
+  const lineMaterial = useMemo(() => { const m = new THREE.LineBasicMaterial({ transparent: true }); growFromBase(m, openUniform); return m; }, [openUniform]);
+  useEffect(() => () => { blockMaterial.dispose(); lineMaterial.dispose(); }, [blockMaterial, lineMaterial]);
+  useEffect(() => { lineMaterial.color.set(palette.bg); }, [lineMaterial, palette]);
   const pieceMeshes = useRef<(THREE.Mesh | null)[]>([]);
   const leader = useMemo(() => new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), []);
   const leaderLine = useRef<THREE.LineSegments>(null);
@@ -199,7 +218,15 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
     open.current += (spread - open.current) * 0.08;
     apart.current += ((mine ? 1 : 0) - apart.current) * 0.05;
     const e = Math.max(0.002, open.current);
-    for (const o of [blockMesh.current, blockLines.current]) if (o) { o.position.y = FLOOR; o.scale.y = e; }
+    // Closed: no blocks at all, only the ground. Opening: they fade in as they rise.
+    const shown = open.current > 0.01, fade = smooth(open.current / 0.12);
+    openUniform.value = e;
+    blockMaterial.opacity = fade; lineMaterial.opacity = 0.6 * fade;
+    if (blockMesh.current) {
+      blockMesh.current.visible = shown;
+      blockMesh.current.raycast = shown ? THREE.Mesh.prototype.raycast : () => {}; // closed: clicks go to the ground
+    }
+    if (blockLines.current) blockLines.current.visible = shown;
 
     if (pieces) {
       const start = east + 4, inMap = HEIGHT / top, inShow = SHOW / pieces.high;
@@ -209,26 +236,30 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
         const t = smooth(apart.current * 1.6 - i * 0.04); // one after another
         const x0 = pieces.centre[0], z0 = pieces.centre[1], x1 = start + p.slot * STEP, z1 = 0;
         const unit = inMap + (inShow - inMap) * t, wide = pieces.across / PIECE + (1 - pieces.across / PIECE) * t;
-        m.position.set(x0 + (x1 - x0) * t, FLOOR + (p.from * unit + p.lift * GAP) * e, z0 + (z1 - z0) * t);
+        const floor = pieces.base * (1 - t); // from the 동's ground to sea level beside the city
+        m.position.set(x0 + (x1 - x0) * t, floor + (p.from * unit + p.lift * GAP) * e, z0 + (z1 - z0) * t);
         m.scale.set(wide, Math.max(0.002, (p.to - p.from) * unit * e), wide);
-        m.visible = !p.sum || t > 0.9;
+        m.visible = shown && (!p.sum || t > 0.9);
       });
       const pos = leader.attributes.position as THREE.BufferAttribute;
-      pos.setXYZ(0, pieces.centre[0], FLOOR + 0.05, pieces.centre[1]); pos.setXYZ(1, start - 1, FLOOR + 0.05, 0);
+      pos.setXYZ(0, pieces.centre[0], pieces.base + 0.05, pieces.centre[1]); pos.setXYZ(1, start - 1, 0.05, 0);
       pos.needsUpdate = true;
+      if (leaderLine.current) leaderLine.current.visible = shown;
       leaderLine.current?.computeLineDistances();
     }
     const on = !!pieces && apart.current > 0.85 && open.current > 0.3;
     if (on !== labelsOn) setLabelsOn(on);
 
+    const nowWide = !!pieces && open.current > 0.15;
+    if (nowWide !== wide.current) { wide.current = nowWide; glide.current = 120; }
     // After a pick the view slides and steps back to take in the city and the waterfall together, and back again.
     if (orbit && glide.current > 0) {
       glide.current--;
       const end = east + 4 + (pieces?.laid.at(-1)?.slot ?? 0) * STEP;
-      wantTarget.set(pieces ? (-W / 2 + end) / 2 : 0, pieces ? 4.5 : 3, 0);
+      wantTarget.set(nowWide ? (-W / 2 + end) / 2 : 0, nowWide ? 4.5 : 2, 0);
       const step = wantTarget.clone().sub(orbit.target).multiplyScalar(0.06);
       orbit.target.add(step); camera.position.add(step);
-      const offset = camera.position.clone().sub(orbit.target), want = pieces ? 36 : 23;
+      const offset = camera.position.clone().sub(orbit.target), want = nowWide ? 38 : 27;
       camera.position.copy(orbit.target).add(offset.setLength(offset.length() + (want - offset.length()) * 0.06));
       orbit.update();
     }
@@ -283,21 +314,17 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
 
   return (
     <>
-      <ambientLight intensity={0.75} />
-      <directionalLight position={[-12, 30, 14]} intensity={1.3} />
+      <ambientLight intensity={0.8} />
+      {/* Low light from the north-west, like on a relief map: the mountains read by their shadows */}
+      <directionalLight position={[-20, 14, -8]} intensity={1.8} />
+      <directionalLight position={[10, 25, 20]} intensity={0.5} />
 
       {/* 1. The real ground */}
-      <mesh ref={groundMesh} geometry={ground} onClick={click}>
-        {groundTexture ? <meshBasicMaterial map={groundTexture} /> : <meshLambertMaterial vertexColors />}
-      </mesh>
+      <Ground bounds={terrain.bounds} areas={areas} width={WIDTH} palette={palette} groundMap={photo} onClick={click} meshRef={groundMesh} />
 
       {/* 2 + 3. 살기 blocks and 사기 blocks */}
-      <mesh ref={blockMesh} geometry={blocks.mesh} onClick={click}>
-        <meshLambertMaterial vertexColors />
-      </mesh>
-      <lineSegments ref={blockLines} geometry={blocks.lines} raycast={() => null}>
-        <lineBasicMaterial color={palette.bg} transparent opacity={0.6} />
-      </lineSegments>
+      <mesh ref={blockMesh} geometry={blocks.mesh} material={blockMaterial} onClick={click} visible={false} />
+      <lineSegments ref={blockLines} geometry={blocks.lines} material={lineMaterial} raycast={() => null} visible={false} />
 
       {/* The picked 동, in pieces */}
       {pieces && pieces.laid.map((p, i) => (
@@ -318,21 +345,21 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
       {pieces && labelsOn && (
         <>
           {pieces.laid.map((p, i) => {
-            const y = FLOOR + (p.to * (SHOW / pieces.high) + p.lift * GAP) * open.current;
+            const y = (p.to * (SHOW / pieces.high) + p.lift * GAP) * open.current;
             return (
               <Tag key={i} lines={[p.label, p.sum || i === 0 ? amount(p.value) : sign(p.value)]}
-                position={[start + p.slot * STEP, y + 1.1 + (p.sum ? (p.tone === "buy" ? 0 : -(y - FLOOR) / 2 - 1.1) : (i % 2) * 1.4), p.sum && p.tone === "live" ? 1.6 : 0]} size={0.62}
+                position={[start + p.slot * STEP, y + 1.1 + (p.sum ? (p.tone === "buy" ? 0 : -y / 2 - 1.1) : (i % 2) * 1.4), p.sum && p.tone === "live" ? 1.6 : 0]} size={0.62}
                 color={p.sum && p.tone === "buy" ? palette.ink : toneColor(p)} />
             );
           })}
-          <Tag lines={[areaName(mine!.dong)]} position={[pieces.centre[0], FLOOR + (mine!.actual / top) * HEIGHT * open.current + 1.6, pieces.centre[1]]}
+          <Tag lines={[areaName(mine!.dong)]} position={[pieces.centre[0], pieces.base + (mine!.actual / top) * HEIGHT * open.current + 1.6, pieces.centre[1]]}
             size={0.9} color={palette.mark} />
-          <Tag lines={["살기 값", amount(mine!.live)]} position={[start + pieces.middles[0] * STEP, FLOOR - 1.6, 2.2]} size={0.8} color={palette.live} />
-          <Tag lines={["사기 값", amount(mine!.buy)]} position={[start + pieces.middles[1] * STEP, FLOOR - 1.6, 2.2]} size={0.8} color={palette.buy} />
+          <Tag lines={["살기 값", amount(mine!.live)]} position={[start + pieces.middles[0] * STEP, -1.6, 2.2]} size={0.8} color={palette.live} />
+          <Tag lines={["사기 값", amount(mine!.buy)]} position={[start + pieces.middles[1] * STEP, -1.6, 2.2]} size={0.8} color={palette.buy} />
         </>
       )}
 
-      <OrbitControls makeDefault target={[0, 3, 0]} />
+      <OrbitControls makeDefault target={[0, 2, 0]} />
     </>
   );
 }

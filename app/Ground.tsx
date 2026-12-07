@@ -1,0 +1,180 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import * as THREE from "three";
+import type { District } from "./modern";
+import type { Palette } from "./palettes";
+import { EXAGGERATE } from "./Scene";
+import { loadTerrain, type Bounds, type Terrain } from "./terrain";
+
+// The city as a solid model: real terrain, cut along the city's own border, with a little thickness.
+//
+//   - Elevation: live Terrarium tiles again, but on a 40 m grid (the 풍수 scores use 100 m), heights drawn EXAGGERATE× taller.
+//   - Colour: painted into a large picture (about 3000 px across, for the big screen): grey land, lighter as it rises,
+//     and water where the ground is low and flat (the Han). Heights are blended between grid points, so the river
+//     edge is a smooth curve rather than steps.
+//   - Edge: the picture is see-through outside the city's areas, so the cut follows the real border.
+//   - Thickness: a wall under every border edge, from the ground down to −THICK.
+
+const CELL = 40; // metres per grid point
+const THICK = 0.9; // world units below sea level
+const WATER_BELOW = 12; // metres: lower than this and flat = the Han (upstream of the Jamsil weir it sits higher)
+const FLAT = Math.tan((1.5 * Math.PI) / 180); // flatter than 1.5°
+
+type Ring = [number, number][];
+
+export function Ground({ bounds, areas, width, palette, groundMap, onClick, meshRef }: {
+  bounds: Bounds;
+  areas: District[];
+  width: number; // world units across the longer side
+  palette: Palette;
+  groundMap?: { canvas: HTMLCanvasElement; uv: Float32Array; cols: number; rows: number } | null; // satellite photo (optional)
+  onClick?: (e: import("@react-three/fiber").ThreeEvent<MouseEvent>) => void;
+  meshRef?: React.Ref<THREE.Mesh>;
+}) {
+  const [hi, setHi] = useState<Terrain | null>(null);
+  useEffect(() => { loadTerrain(bounds, CELL).then(setHi); }, [bounds]);
+
+  const built = useMemo(() => {
+    if (!hi) return null;
+    const { cols, rows, height } = hi;
+    const metres = Math.max(cols, rows) * CELL;
+    const W = (cols * CELL * width) / metres, D = (rows * CELL * width) / metres;
+    const up = (EXAGGERATE * width) / metres; // world units per metre of height
+    const h = (c: number, r: number) => Math.max(0, height[Math.min(rows - 1, Math.max(0, r)) * cols + Math.min(cols - 1, Math.max(0, c))]);
+    // Height between grid points (gx, gy in grid units)
+    const hAt = (gx: number, gy: number) => {
+      const c = Math.floor(gx), r = Math.floor(gy), fx = gx - c, fy = gy - r;
+      return (h(c, r) * (1 - fx) + h(c + 1, r) * fx) * (1 - fy) + (h(c, r + 1) * (1 - fx) + h(c + 1, r + 1) * fx) * fy;
+    };
+    const toWorld = (lon: number, lat: number): [number, number] =>
+      [((lon - bounds.west) / (bounds.east - bounds.west) - 0.5) * W, ((bounds.north - lat) / (bounds.north - bounds.south) - 0.5) * D];
+    const toGrid = (x: number, z: number): [number, number] => [(x / W + 0.5) * cols - 0.5, (z / D + 0.5) * rows - 0.5];
+
+    // 1. The surface: one vertex per grid point
+    const surface = new THREE.PlaneGeometry(W, D, cols - 1, rows - 1);
+    surface.rotateX(-Math.PI / 2);
+    const pos = surface.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < cols * rows; i++) pos.setY(i, Math.max(0, height[i]) * up);
+    surface.computeVertexNormals();
+    if (groundMap) {
+      // The satellite photo's own texture coordinates (made for its grid), blended onto this finer grid
+      const uv1 = new Float32Array(cols * rows * 2);
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+        const sc = Math.min(groundMap.cols - 1, Math.round((c / (cols - 1)) * (groundMap.cols - 1)));
+        const sr = Math.min(groundMap.rows - 1, Math.round((r / (rows - 1)) * (groundMap.rows - 1)));
+        const j = sr * groundMap.cols + sc, i = r * cols + c;
+        uv1[i * 2] = groundMap.uv[j * 2]; uv1[i * 2 + 1] = groundMap.uv[j * 2 + 1];
+      }
+      surface.setAttribute("uv1", new THREE.BufferAttribute(uv1, 2));
+    }
+
+    // 2. The picture: land and water, cut to the city
+    const s = Math.max(1, Math.floor(3072 / cols));
+    const canvas = document.createElement("canvas");
+    canvas.width = cols * s; canvas.height = rows * s;
+    const ctx = canvas.getContext("2d")!;
+    const img = ctx.createImageData(canvas.width, canvas.height);
+    let top = 1;
+    for (let i = 0; i < height.length; i++) top = Math.max(top, height[i]);
+    // Water on the grid: low and flat. Then blended between grid points and cut at one half: a smooth river edge.
+    const raw = new Float32Array(cols * rows);
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const slope = Math.hypot(h(c + 1, r) - h(c - 1, r), h(c, r + 1) - h(c, r - 1)) / (2 * CELL);
+      raw[r * cols + c] = h(c, r) < WATER_BELOW && slope < FLAT ? 1 : 0;
+    }
+    // Averaged over 200 m around each point: lone specks (a flat field, a bridge) vanish, small holes fill in.
+    const R = 2, wet = new Float32Array(cols * rows);
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      let sum = 0, n = 0;
+      for (let dr = -R; dr <= R; dr++) for (let dc = -R; dc <= R; dc++) {
+        const rr = r + dr, cc = c + dc;
+        if (rr >= 0 && cc >= 0 && rr < rows && cc < cols) { sum += raw[rr * cols + cc]; n++; }
+      }
+      wet[r * cols + c] = sum / n;
+    }
+    const w = (c: number, r: number) => wet[Math.min(rows - 1, Math.max(0, r)) * cols + Math.min(cols - 1, Math.max(0, c))];
+    const low = new THREE.Color(palette.ground), high = new THREE.Color(palette.ink), water = new THREE.Color(palette.water).multiplyScalar(0.7);
+    low.convertLinearToSRGB(); high.convertLinearToSRGB(); water.convertLinearToSRGB();
+    const land = new THREE.Color();
+    for (let y = 0; y < canvas.height; y++) {
+      const gy = (y + 0.5) / s - 0.5;
+      for (let x = 0; x < canvas.width; x++) {
+        const gx = (x + 0.5) / s - 0.5;
+        const c = Math.floor(gx), r = Math.floor(gy), fx = gx - c, fy = gy - r;
+        const wf = (w(c, r) * (1 - fx) + w(c + 1, r) * fx) * (1 - fy) + (w(c, r + 1) * (1 - fx) + w(c + 1, r + 1) * fx) * fy;
+        const k = (y * canvas.width + x) * 4;
+        if (wf > 0.5) { img.data[k] = water.r * 255; img.data[k + 1] = water.g * 255; img.data[k + 2] = water.b * 255; }
+        else {
+          land.copy(low).lerp(high, 0.3 + 0.5 * Math.pow(hAt(gx, gy) / top, 0.6));
+          img.data[k] = land.r * 255; img.data[k + 1] = land.g * 255; img.data[k + 2] = land.b * 255;
+        }
+        img.data[k + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 8;
+
+    // The cut: a mask picture, white inside the city's areas
+    const mask = document.createElement("canvas");
+    mask.width = 4096; mask.height = Math.round((4096 * D) / W);
+    const m = mask.getContext("2d")!;
+    m.fillStyle = "#000"; m.fillRect(0, 0, mask.width, mask.height);
+    m.fillStyle = "#fff"; m.strokeStyle = "#fff"; m.lineWidth = 1.5;
+    for (const a of areas) {
+      m.beginPath();
+      (a.ring as Ring).forEach(([lon, lat], j) => {
+        const px = ((lon - bounds.west) / (bounds.east - bounds.west)) * mask.width, py = ((bounds.north - lat) / (bounds.north - bounds.south)) * mask.height;
+        if (j) m.lineTo(px, py); else m.moveTo(px, py);
+      });
+      m.closePath(); m.fill(); m.stroke(); // the stroke closes hairline gaps between neighbours
+    }
+    const alpha = new THREE.CanvasTexture(mask);
+
+    // 3. The walls: under every border edge (an edge that belongs to one area only)
+    const count = new Map<string, number>();
+    const key = (p: number[], q: number[]) => (p.join() < q.join() ? p.join() + "|" + q.join() : q.join() + "|" + p.join());
+    for (const a of areas) for (let j = 1; j < a.ring.length; j++) { const k = key(a.ring[j - 1], a.ring[j]); count.set(k, (count.get(k) ?? 0) + 1); }
+    const wall: number[] = [];
+    for (const a of areas) for (let j = 1; j < a.ring.length; j++) {
+      if (count.get(key(a.ring[j - 1], a.ring[j])) !== 1) continue;
+      const [x0, z0] = toWorld(a.ring[j - 1][0], a.ring[j - 1][1]), [x1, z1] = toWorld(a.ring[j][0], a.ring[j][1]);
+      const y0 = hAt(...toGrid(x0, z0)) * up, y1 = hAt(...toGrid(x1, z1)) * up;
+      wall.push(x0, y0, z0, x1, y1, z1, x1, -THICK, z1, x0, y0, z0, x1, -THICK, z1, x0, -THICK, z0);
+    }
+    const walls = new THREE.BufferGeometry();
+    walls.setAttribute("position", new THREE.BufferAttribute(new Float32Array(wall), 3));
+    walls.computeVertexNormals();
+    return { surface, texture, alpha, walls };
+  }, [hi, areas, bounds, width, palette, groundMap]);
+  useEffect(() => () => { if (built) { built.surface.dispose(); built.texture.dispose(); built.alpha.dispose(); built.walls.dispose(); } }, [built]);
+
+  const photo = useMemo(() => {
+    if (!groundMap) return null;
+    const t = new THREE.CanvasTexture(groundMap.canvas);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 8;
+    t.channel = 1; // uses the "uv1" coordinates
+    return t;
+  }, [groundMap]);
+  useEffect(() => () => photo?.dispose(), [photo]);
+
+  if (!built) return null;
+  return (
+    <>
+      <mesh ref={meshRef} geometry={built.surface} onClick={onClick}>
+        <meshStandardMaterial map={photo ?? built.texture} alphaMap={built.alpha} alphaTest={0.5} roughness={0.95} metalness={0} />
+      </mesh>
+      <mesh geometry={built.walls} raycast={() => null}>
+        <meshStandardMaterial color={palette.ground} roughness={1} side={THREE.DoubleSide} />
+      </mesh>
+    </>
+  );
+}
+
+// The ground's scale, so things can stand on it: world units per metre of height, for a city `width` units across.
+export function heightScale(terrain: Terrain, width: number) {
+  return (EXAGGERATE * width) / (Math.max(terrain.cols, terrain.rows) * terrain.cellMeters);
+}

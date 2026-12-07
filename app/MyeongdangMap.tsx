@@ -625,7 +625,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
             <p className={styles.formula}>
               <span>{gapMine ? dongName(gapMine.dong) : "서울 평균"} · 84㎡</span>
               실거래가 <b>{eokText(actual * s)}</b> − <span style={{ color: palette.live }}>살기 값 <b>{eokText(live * s)}</b></span>
-              {" = "}<span style={{ color: palette.buy }}>사기 값 <b>{eokText(buy * s)}</b> ({Math.round((buy / actual) * 100)}%)</span>
+              {" = "}<span style={{ color: palette.buy }}>사기 값 <b>{eokText(buy * s)}</b> ({Math.round((buy / actual) * 100 * s)}%)</span>
             </p>
           </div>
         );
@@ -680,41 +680,50 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
                 ))}
               </div>
             )}
-            <h2>Tweak · 레이어 높이</h2>
-            <div className={styles.tabs}>
-              {LAYER_BASES.map(([k, label]) => (
-                <button key={k} className={layerBase === k ? styles.active : ""} onClick={() => setLayerBase(k)}>{label}</button>
-              ))}
-            </div>
-            <h2>Tweak · 살기 볼륨 (현실 ↔ 살기 값)</h2>
-            <div className={styles.tabs}>
-              {LIVE_FILLS.map(([k, label]) => (
-                <button key={k} className={liveFill === k ? styles.active : ""} onClick={() => setLiveFill(k)}>{label}</button>
-              ))}
-            </div>
-            <label className={styles.slider}>
-              <span>볼륨 투명도</span>
-              <input type="range" min={0.15} max={0.9} step={0.05} value={volumeOpacity} onChange={(e) => setVolumeOpacity(Number(e.target.value))} />
-              <b>{Math.round(volumeOpacity * 100)}</b>
-            </label>
-            <h2>Tweak · 정혈 라인 (손을 모았을 때)</h2>
-            <div className={styles.tabs}>
-              {HYEOL_LINES.map(([k, label]) => (
-                <button key={k} className={hyeolLine === k ? styles.active : ""} onClick={() => setHyeolLine(k)}>{label}</button>
-              ))}
-            </div>
-            <h2>Tweak · 레이어 표현</h2>
-            <div className={styles.tabs}>
-              {LOOKS.map(([k, label]) => (
-                <button key={k} className={look === k ? styles.active : ""} onClick={() => setLook(k)}>{label}</button>
-              ))}
-            </div>
-            <h2>Tweak · 고른 동 표시</h2>
-            <div className={styles.tabs}>
-              {MARKS.map(([k, label]) => (
-                <button key={k} className={mark === k ? styles.active : ""} onClick={() => setMark(k)}>{label}</button>
-              ))}
-            </div>
+            {/* These change the 볼륨 and 기둥 views only (Gap.tsx); the block view and the 분해도 have none of them. */}
+            {(gapStyle === "volume" || gapStyle === "columns") && (
+              <>
+              <h2>Tweak · 레이어 높이</h2>
+              <div className={styles.tabs}>
+                {LAYER_BASES.map(([k, label]) => (
+                  <button key={k} className={layerBase === k ? styles.active : ""} onClick={() => setLayerBase(k)}>{label}</button>
+                ))}
+              </div>
+              <p className={styles.small}>
+                땅 위에 쌓기: 살기 층이 그 동의 땅에서 살기 값만큼, 실거래가 층이 다시 사기 값만큼 위에 떠요. 산 위의 동은 층도 높아요.
+                값 높이: 두 층이 땅 높이와 상관없이 값 그 자체의 높이에 떠요. 금색 간격(사기 값)은 두 방식 모두 같아요.
+              </p>
+              <h2>Tweak · 살기 볼륨 (현실 ↔ 살기 값)</h2>
+              <div className={styles.tabs}>
+                {LIVE_FILLS.map(([k, label]) => (
+                  <button key={k} className={liveFill === k ? styles.active : ""} onClick={() => setLiveFill(k)}>{label}</button>
+                ))}
+              </div>
+              <label className={styles.slider}>
+                <span>볼륨 투명도</span>
+                <input type="range" min={0.15} max={0.9} step={0.05} value={volumeOpacity} onChange={(e) => setVolumeOpacity(Number(e.target.value))} />
+                <b>{Math.round(volumeOpacity * 100)}</b>
+              </label>
+              <h2>Tweak · 정혈 라인 (손을 모았을 때)</h2>
+              <div className={styles.tabs}>
+                {HYEOL_LINES.map(([k, label]) => (
+                  <button key={k} className={hyeolLine === k ? styles.active : ""} onClick={() => setHyeolLine(k)}>{label}</button>
+                ))}
+              </div>
+              <h2>Tweak · 레이어 표현</h2>
+              <div className={styles.tabs}>
+                {LOOKS.map(([k, label]) => (
+                  <button key={k} className={look === k ? styles.active : ""} onClick={() => setLook(k)}>{label}</button>
+                ))}
+              </div>
+              <h2>Tweak · 고른 동 표시</h2>
+              <div className={styles.tabs}>
+                {MARKS.map(([k, label]) => (
+                  <button key={k} className={mark === k ? styles.active : ""} onClick={() => setMark(k)}>{label}</button>
+                ))}
+              </div>
+              </>
+            )}
             <label className={styles.slider}>
               <span>벌리기 (손 벌림)</span>
               <input type="range" min={0} max={1} step={0.01} value={spread} onChange={(e) => setSpread(Number(e.target.value))} />
