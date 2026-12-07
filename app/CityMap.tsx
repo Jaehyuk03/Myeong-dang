@@ -1,0 +1,281 @@
+"use client";
+
+import { Canvas } from "@react-three/fiber";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { CITIES, type City, type CityKey } from "./cities";
+import { computeScores, type Scores } from "./fengshui";
+import { Gap } from "./Gap";
+import { districtOfCells, type District } from "./modern";
+import { PALETTES } from "./palettes";
+import { priceModel, type Feature } from "./price";
+import { latLonToCell, loadTerrain, type Terrain } from "./terrain";
+import styles from "./page.module.css";
+
+// 명당 for New York and London, at a moderate level: the 살기 · 사기 view only, mouse instead of hands.
+// Same recipe as Seoul (MyeongdangMap.tsx): 풍수 from the real terrain, a hedonic model on live sales,
+// 살기 값 = the price with 일자리 and 역세권 as plain as a plain area of the city, 사기 값 = the rest.
+
+const CELL_METERS = 100;
+
+type Station = [number, number, number, string]; // lat, lon, lines, name
+type CityDeal = { id: string; name: string; day: string; price: number; year: number; zip?: string; lat?: number; lon?: number; condo?: number; elevator?: number };
+type Area = District & { zips?: string[] };
+
+const smooth = (x: number, a: number, b: number) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+// The modern features of each cell: 일자리 and 역세권 (사기), 물가·남향 (살기, like Seoul's 한강·남향).
+function modernOf(t: Terrain, fs: Scores, city: City, stations: Station[]) {
+  const { cols, rows, cellMeters: cs } = t;
+  const n = cols * rows;
+  const midLat = (t.bounds.north + t.bounds.south) / 2;
+  const kmPerLon = 111.32 * Math.cos((midLat * Math.PI) / 180), kmPerLat = 110.54;
+  const jobs = new Float32Array(n), station = new Float32Array(n), view = new Float32Array(n);
+
+  // Distance to the nearest water in metres (two passes over the grid).
+  const dist = new Float32Array(n).fill(1e9);
+  for (let i = 0; i < n; i++) if (fs.isWater[i]) dist[i] = 0;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let k = 0; k < n; k++) {
+      const i = pass === 0 ? k : n - 1 - k, s = pass === 0 ? -1 : 1;
+      const c = i % cols, r = (i / cols) | 0;
+      const look = (cc: number, rr: number, d: number) => {
+        if (cc >= 0 && rr >= 0 && cc < cols && rr < rows) dist[i] = Math.min(dist[i], dist[rr * cols + cc] + d);
+      };
+      look(c + s, r, cs); look(c, r + s, cs); look(c + s, r + s, cs * Math.SQRT2); look(c - s, r + s, cs * Math.SQRT2);
+    }
+  }
+
+  for (let i = 0; i < n; i++) {
+    if (fs.isWater[i]) continue;
+    const lat = t.bounds.north - (((i / cols) | 0) + 0.5) / rows * (t.bounds.north - t.bounds.south);
+    const lon = t.bounds.west + ((i % cols) + 0.5) / cols * (t.bounds.east - t.bounds.west);
+    const km = (la: number, lo: number) => Math.hypot((lo - lon) * kmPerLon, (la - lat) * kmPerLat);
+    // 일자리: the best business district, full within 2 km, gone by 15 km.
+    for (const c of city.centres) jobs[i] = Math.max(jobs[i], c.weight * (1 - smooth(km(c.lat, c.lon), 2, 15)));
+    // 역세권: 1 within 300 m of a station, 0 beyond 1.2 km. Stations with 2+ lines reach further.
+    for (const [la, lo, lines] of stations) {
+      const m = km(la, lo) * 1000, reach = lines >= 2 ? 1.25 : 1;
+      station[i] = Math.max(station[i], (1 - smooth(m / reach, 300, 1200)) * (lines >= 2 ? 1 : 0.85));
+    }
+    // 물가·남향: close to water (70%) and facing south (30%).
+    view[i] = 0.7 * (1 - smooth(dist[i], 200, 2500)) + 0.3 * fs.facing[i];
+  }
+  return { jobs, station, view };
+}
+
+const FEATURES: Feature[] = [
+  { key: "dragon", label: "간룡", side: "live" },
+  { key: "wind", label: "장풍", side: "live" },
+  { key: "water", label: "득수", side: "live" },
+  { key: "spot", label: "정혈", side: "live" },
+  { key: "facing", label: "좌향", side: "live" },
+  { key: "view", label: "물가·남향", side: "live" },
+  { key: "jobs", label: "일자리", side: "buy" },
+  { key: "station", label: "역세권", side: "buy" },
+];
+
+export function CityMap({ city: cityKey }: { city: CityKey }) {
+  const city = CITIES[cityKey];
+  const router = useRouter();
+  const [terrain, setTerrain] = useState<Terrain | null>(null);
+  const [fs, setFs] = useState<Scores | null>(null);
+  const [areas, setAreas] = useState<Area[]>([]);
+  const [cellArea, setCellArea] = useState<Int16Array | null>(null);
+  const [stations, setStations] = useState<Station[] | null>(null);
+  const [deals, setDeals] = useState<CityDeal[]>([]);
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+  const [spread, setSpread] = useState(0.6);
+  const [pick, setPick] = useState<number | null>(null);
+  const [panelOpen, setPanelOpen] = useState(true);
+  const palette = PALETTES[1]; // 백자 · 백먹금, as in Seoul
+  const wheelSpread = useCallback((dy: number) => setSpread((s) => Math.min(1, Math.max(0, s + dy * 0.0015))), []);
+
+  useEffect(() => {
+    const api = (data: string) => fetch(`/api/city?city=${city.key}&data=${data}`).then((r) => r.json()).then((j) => {
+      if (j.error) throw new Error(j.error);
+      return j[data];
+    });
+    setStatus(`${city.name} 지형 불러오는 중…`);
+    loadTerrain(city.bounds, CELL_METERS)
+      .then(async (t) => {
+        setTerrain(t);
+        setStatus("풍수 다섯 기준 계산 중…");
+        await new Promise((r) => setTimeout(r, 30)); // let the status show before the long calculation
+        setFs(computeScores(t, city.waterBelow));
+        setStatus(`${city.area} 경계 불러오는 중…`);
+        const a: Area[] = await api("areas");
+        setAreas(a);
+        setCellArea(districtOfCells(t, a));
+        setStatus("");
+      })
+      .catch((e) => setError(String(e)));
+    api("stations").then(setStations).catch((e) => setError(String(e)));
+    api("deals").then(setDeals).catch((e) => setError(String(e)));
+  }, [city]);
+
+  const mo = useMemo(() => (terrain && fs && stations ? modernOf(terrain, fs, city, stations) : null), [terrain, fs, stations, city]);
+
+  // Per area: the average of each feature over its land, and its centre cell.
+  const perArea = useMemo(() => {
+    if (!terrain || !fs || !mo || !cellArea) return null;
+    const n = areas.length;
+    const sums = FEATURES.map(() => new Float64Array(n)), count = new Float64Array(n);
+    const col = new Float64Array(n), row = new Float64Array(n);
+    const value = (key: string, i: number) => (key in mo ? mo[key as keyof typeof mo][i] : fs[key as "dragon"][i]);
+    for (let i = 0; i < cellArea.length; i++) {
+      const k = cellArea[i];
+      if (k < 0 || fs.isWater[i]) continue;
+      count[k]++; col[k] += i % terrain.cols; row[k] += (i / terrain.cols) | 0;
+      FEATURES.forEach((f, j) => (sums[j][k] += value(f.key, i)));
+    }
+    return {
+      features: areas.map((_, k) => FEATURES.map((_, j) => (count[k] ? sums[j][k] / count[k] : 0))),
+      centre: areas.map((_, k) => ({ col: Math.round(col[k] / (count[k] || 1)), row: Math.round(row[k] / (count[k] || 1)) })),
+    };
+  }, [terrain, fs, mo, cellArea, areas]);
+
+  // Which area each sale is in: New York by ZIP code, London by its postcode's place on the grid.
+  const dealArea = useMemo(() => {
+    const byZip = new Map<string, number>();
+    areas.forEach((a, k) => a.zips?.forEach((z) => byZip.set(z, k)));
+    return deals.map((d) => {
+      if (d.zip) return byZip.get(d.zip) ?? -1;
+      if (!terrain || !cellArea || d.lat == null || d.lon == null) return -1;
+      const { col, row } = latLonToCell(terrain, d.lat, d.lon);
+      return col >= 0 && row >= 0 && col < terrain.cols && row < terrain.rows ? cellArea[row * terrain.cols + col] : -1;
+    });
+  }, [deals, areas, terrain, cellArea]);
+
+  // Area names: London wards have names; a New York ZIP area takes the neighbourhood most of its sales name.
+  const areaName = useMemo(() => {
+    const counts = areas.map(() => new Map<string, number>());
+    deals.forEach((d, n) => {
+      const k = dealArea[n], hood = d.zip ? d.name.split(" · ")[1] : "";
+      if (k >= 0 && hood) counts[k].set(hood, (counts[k].get(hood) ?? 0) + 1);
+    });
+    return areas.map((a, k) => {
+      const top = [...counts[k]].sort((x, y) => y[1] - x[1])[0]?.[0];
+      return top ? `${a.name} ${top.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())}` : a.name;
+    });
+  }, [areas, deals, dealArea]);
+
+  // The hedonic model. No floor area in either city's register, so the price is per flat; the kind of flat is the control
+  // (New York: condo or co-op, elevator or walk-up; London: new build or not).
+  const fit = useMemo(() => {
+    if (!perArea || !deals.length) return null;
+    const sales = deals.map((d, n) => ({ dong: dealArea[n], perM2: d.price, area: d.elevator ?? 0, floor: d.condo ?? 0, year: d.year }));
+    const only = (keep: (f: Feature) => boolean) => {
+      const js = FEATURES.map((f, j) => (keep(f) ? j : -1)).filter((j) => j >= 0);
+      return priceModel(js.map((j) => FEATURES[j]), perArea.features.map((row) => js.map((j) => row[j])), sales)?.r2 ?? 0;
+    };
+    return { model: priceModel(FEATURES, perArea.features, sales), r2Flat: only(() => false), r2Live: only((f) => f.side === "live") };
+  }, [perArea, deals, dealArea]);
+  const model = fit?.model ?? null;
+
+  const gapMaps = useMemo(() => ({
+    live: new Map(model?.dongs.map((d) => [d.dong, d.live]) ?? []),
+    actual: new Map(model?.dongs.map((d) => [d.dong, d.actual]) ?? []),
+  }), [model]);
+  const mine = model?.dongs.find((d) => d.dong === pick) ?? null;
+  const mark = mine && perArea
+    ? { dong: mine.dong, ...perArea.centre[mine.dong], label: `${areaName[mine.dong]} · 살기 ${city.money(mine.live)} + 사기 ${city.money(mine.buy)}` }
+    : null;
+  const ranking = useMemo(() => [...(model?.dongs ?? [])].sort((a, b) => b.buy / b.actual - a.buy / a.actual), [model]);
+  const percent = (side: string, sign: 1 | -1) => model?.coefficients
+    .filter((c) => c.side === side && Math.sign(c.percent) === sign)
+    .sort((a, b) => sign * (b.percent - a.percent))
+    .map((c) => `${c.label} ${c.percent > 0 ? "+" : ""}${c.percent.toFixed(1)}%`).join(", ") || "없음";
+
+  return (
+    <main className={styles.container}>
+      {terrain && fs && cellArea ? (
+        <Canvas dpr={[1, 2]} camera={{ position: [0, 22, 28], fov: 45 }}>
+          <color attach="background" args={[palette.bg]} />
+          <Gap terrain={terrain} isWater={fs.isWater} cellDong={cellArea} districts={areas} dongs={areas} hyeol={fs.spot}
+            live={gapMaps.live} actual={gapMaps.actual} base="stack" style="volume" shape="hex" look="lines" mark="fill"
+            liveFill="blue" hyeolLine="path" volumeOpacity={0.45} spread={spread} palette={palette} onSpread={wheelSpread}
+            picked={mark} twin={null} place={city.place} far={city.far}
+            onPickCell={(col, row) => {
+              const k = cellArea[Math.min(terrain.rows - 1, Math.max(0, row)) * terrain.cols + Math.min(terrain.cols - 1, Math.max(0, col))];
+              setPick(k >= 0 && gapMaps.actual.has(k) ? k : null);
+            }} />
+        </Canvas>
+      ) : (
+        <p className={styles.loading}>{error || status}</p>
+      )}
+
+      <aside className={styles.panel} style={panelOpen ? undefined : { width: "auto" }}>
+        <h1 style={{ display: "flex", justifyContent: "space-between" }}>
+          {panelOpen && <span>명당 · {city.name}</span>}
+          <button className={styles.explode} style={{ width: "auto", marginTop: 0 }} onClick={() => setPanelOpen(!panelOpen)}>
+            {panelOpen ? "접기" : "펴기"}
+          </button>
+        </h1>
+        {panelOpen && (
+          <>
+            <div className={styles.tabs}>
+              <button onClick={() => router.push("/")}>서울</button>
+              <button className={city.key === "nyc" ? styles.active : ""} onClick={() => router.push("/nyc")}>뉴욕</button>
+              <button className={city.key === "london" ? styles.active : ""} onClick={() => router.push("/london")}>런던</button>
+            </div>
+            <p className={styles.small}>
+              서울과 같은 세 레이어예요. 1 현실 땅, 2 살기 값(풍수로 계산), 3 실거래가. 그 사이 청색이 살기, 금색이 사기예요.
+              마우스 휠이나 아래 막대로 레이어를 벌리고, {city.area}을(를) 누르면 그곳의 살기 값과 사기 값이 보여요.
+            </p>
+            <label className={styles.slider}>
+              레이어 벌리기
+              <input type="range" min={0} max={1} step={0.01} value={spread} onChange={(e) => setSpread(Number(e.target.value))} />
+              <b>{Math.round(spread * 100)}</b>
+            </label>
+            {(status || error) && <p className={styles.small}>{error || status}</p>}
+            {!error && !deals.length && <p className={styles.small}>실거래 불러오는 중… (런던은 처음 한 번 40초쯤)</p>}
+
+            {mine && (
+              <>
+                <h2>{areaName[mine.dong]}</h2>
+                <ul className={styles.list}>
+                  <li>실거래가 (한 채, 같은 조건) <b>{city.money(mine.actual)}</b></li>
+                  <li style={{ color: palette.blue }}>살기 값 · 풍수 <b>{city.money(mine.live)}</b></li>
+                  <li style={{ color: palette.buy }}>사기 값 <b>{city.money(mine.buy)} ({Math.round((mine.buy / mine.actual) * 100)}%)</b></li>
+                  <li>거래 <b>{mine.deals}건</b></li>
+                </ul>
+              </>
+            )}
+
+            {model && fit && (
+              <>
+                <h2>사기 값이 가장 큰 곳</h2>
+                <ul className={styles.list}>
+                  {ranking.slice(0, 8).map((d) => (
+                    <li key={d.dong} style={{ cursor: "pointer", fontWeight: d.dong === pick ? 700 : 400 }} onClick={() => setPick(d.dong)}>
+                      {areaName[d.dong]} <b>{Math.round((d.buy / d.actual) * 100)}%</b>
+                    </li>
+                  ))}
+                </ul>
+                <h2>{city.name}의 시장도 풍수에 값을 매길까?</h2>
+                <ul className={styles.list}>
+                  <li>집의 종류만으로 <b>{Math.round(fit.r2Flat * 100)}%</b></li>
+                  <li>+ 풍수 땅 조건(다섯 기준, 물가·남향) <b>{Math.round(fit.r2Live * 100)}%</b></li>
+                  <li>+ 역세권·일자리 <b>{Math.round(model.r2 * 100)}%</b></li>
+                </ul>
+                <p className={styles.small}>
+                  실거래 {model.deals.toLocaleString()}건, {city.area} {model.dongs.length}곳. 값을 더 쳐주는 풍수: {percent("살기", 1)}.
+                  깎는 풍수: {percent("살기", -1)}. 사기 조건: {percent("사기", 1)}.
+                </p>
+                <p className={styles.small}>
+                  등기 자료에 면적이 없어서 ㎡당이 아니라 한 채 값으로 계산했어요. 학군·생활 조건은 아직 없어요.
+                </p>
+              </>
+            )}
+            <p className={styles.small}>데이터 (실시간 API): {city.sources}</p>
+          </>
+        )}
+      </aside>
+    </main>
+  );
+}

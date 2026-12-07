@@ -142,7 +142,7 @@ export type GapControl = {
   pickAt: (x: number, y: number) => void;
 };
 
-export function Gap({ terrain, isWater, cellDong, districts, dongs, hyeol, live, actual, base, style, shape, look, mark, liveFill, hyeolLine, volumeOpacity, spread, palette, picked, twin, onPickCell, onSpread, control }: {
+export function Gap({ terrain, isWater, cellDong, districts, dongs, hyeol, live, actual, base, style, shape, look, mark, liveFill, hyeolLine, volumeOpacity, spread, palette, picked, twin, onPickCell, onSpread, control, place: placeName = "현실 서울", far = 1 }: {
   terrain: Terrain;
   isWater: Uint8Array;
   cellDong: Int16Array;
@@ -166,13 +166,15 @@ export function Gap({ terrain, isWater, cellDong, districts, dongs, hyeol, live,
   onPickCell: (col: number, row: number) => void;
   onSpread: (delta: number) => void; // mouse wheel, standing in for the hands
   control?: React.RefObject<GapControl | null>; // filled in here, used by the hands
+  place?: string; // name of layer 1 (the other cities: "현실 뉴욕", "현실 런던")
+  far?: number; // camera distance, 1 = Seoul; a bigger city stands further back
 }) {
   const { cols, rows, cellMeters, height, bounds } = terrain;
   const nc = Math.floor((cols - 1) / STEP) + 1, nr = Math.floor((rows - 1) / STEP) + 1;
   const w = (cols * cellMeters) / 1000, d = (rows * cellMeters) / 1000;
   const { camera, gl, size } = useThree();
   // From the side and a little above, so the space between the layers reads as height.
-  useEffect(() => { camera.position.set(-11, 16, 33); camera.lookAt(0, 2, 0); }, [camera]);
+  useEffect(() => { camera.position.set(-11 * far, 16 * far, 33 * far); camera.lookAt(0, 2, 0); }, [camera, far]);
 
   // The wheel opens and closes the layers. A trackpad pinch (ctrl + wheel) still zooms.
   useEffect(() => {
@@ -687,7 +689,7 @@ export function Gap({ terrain, isWater, cellDong, districts, dongs, hyeol, live,
         const y1 = surfaceAt(groundY, west[0], west[1]) + 0.2;
         const y2 = Math.max(westY(liveY) + 0.2, y1 + SPACE), y3 = Math.max(westY(realY) + 0.45, y2 + SPACE);
         return <>
-          {name("현실 서울", y1, palette.ink)}
+          {name(placeName, y1, palette.ink)}
           {showGap && name("살기 값 · 풍수로 계산", y2, palette.blue)}
           {showGap && name("실거래가 = 살기 + 사기", y3, palette.buy)}
         </>;
