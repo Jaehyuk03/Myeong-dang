@@ -16,8 +16,15 @@ import styles from "./page.module.css";
 //   two fingers moving      → turn (left–right) and tilt (up–down) the sheet, and the screen's view with it
 //   two fingers apart/close → bigger / smaller, here and on the screen
 //   three fingers moving    → move the map, here and on the screen
+// The sheet's whole pose (turn, tilt, size, place) goes to the screen as it moves, and again every second, and the
+// screen sets its view from it (Blocks.tsx): the two never drift apart. A drawn line turns the sheet until the line
+// lies across it, so the screen sees the line from the side, its towers in a row.
 // The pillars rise only with the two hands in front of the camera (hands.ts), never with the fingers.
 // Works for Seoul (동), New York (ZIP areas) and London (wards).
+
+// The sheet's pose: radians turned and tilted back, times its size, and how far it is moved (x right, y down),
+// as shares of the map's longer side
+export type Pose = { turn: number; tilt: number; size: number; x: number; y: number };
 
 // A path: the areas it crosses in order (dong = −1 outside the city), how far it runs in each (km), and the line itself.
 export type Route = { runs: { dong: number; km: number }[]; points: [number, number][] }; // points = [lon, lat]
@@ -30,7 +37,7 @@ const STEP = 4; // px between the points tested along a drawn line
 const DEPTH = 1400; // px: how far the eye is from the sheet (CSS perspective)
 const MAX_TILT = 1.1; // radians the sheet can lean back (about 63°)
 
-export function TouchMap({ areas, model, palette, picked, route, onPick, onRoute, onOrbit, onZoom, onPan, areaName, water, room = 0 }: {
+export function TouchMap({ areas, model, palette, picked, route, onPick, onRoute, onPose, areaName, water, room = 0 }: {
   areas: District[];
   model: PriceModel | null;
   palette: Palette;
@@ -38,9 +45,7 @@ export function TouchMap({ areas, model, palette, picked, route, onPick, onRoute
   route: Route | null;
   onPick: (area: number | null) => void;
   onRoute: (route: Route) => void;
-  onOrbit: (turn: number, tilt: number) => void; // radians, like the hands
-  onZoom: (factor: number) => void; // > 1 = closer
-  onPan: (dx: number, dy: number) => void; // fractions of the map's size
+  onPose: (pose: Pose) => void; // to the screen
   areaName: (k: number) => string;
   water?: Water | null;
   room?: number; // 0–1: the share on the right kept free (for the floating panel), so the city first sits left of it
@@ -80,7 +85,8 @@ export function TouchMap({ areas, model, palette, picked, route, onPick, onRoute
       const n = a.ring.length || 1;
       return { path, x0, x1, y0, y1, cx: cx / n, cy: cy / n };
     });
-    return { toPx, toLonLat, km, shapes, centre: [free / 2, size.h / 2] as [number, number] };
+    const across = Math.max((east - west) * kx * scale, (north - south) * scale) || 1; // px, the map's longer side
+    return { toPx, toLonLat, km, shapes, across, centre: [free / 2, size.h / 2] as [number, number] };
   }, [areas, size, room]);
 
   // ---- The sheet in space: turned, tilted, sized and moved by the fingers --------------
@@ -95,6 +101,30 @@ export function TouchMap({ areas, model, palette, picked, route, onPick, onRoute
   };
   const place = () => { if (sheet.current) sheet.current.style.transform = matrix().toString(); };
   useEffect(place); // eslint-disable-line react-hooks/exhaustive-deps
+  // The pose, to the screen: on every move, and every second anyway (a screen that reloads or missed one catches up)
+  const sendPose = () => { const v = pose.current; onPose({ turn: v.turn, tilt: v.tilt, size: v.size, x: v.x / view.across, y: v.y / view.across }); };
+  const send = useRef(sendPose);
+  send.current = sendPose;
+  useEffect(() => { const t = setInterval(() => send.current(), 1000); return () => clearInterval(t); }, []);
+  // A new line: turn the sheet (the shorter way) until the line lies across it, left to right
+  const turning = useRef(0);
+  useEffect(() => {
+    if (!route || route.points.length < 2) return;
+    const [ax, ay] = view.toPx(...route.points[0]), [bx, by] = view.toPx(...route.points[route.points.length - 1]);
+    if (Math.hypot(bx - ax, by - ay) < 20) return;
+    const v = pose.current, a = -Math.atan2(by - ay, bx - ax);
+    const wrap = (r: number) => Math.atan2(Math.sin(r), Math.cos(r));
+    const goal = v.turn + wrap(a - v.turn) + (Math.abs(wrap(a - v.turn)) > Math.PI / 2 ? -Math.sign(wrap(a - v.turn)) * Math.PI : 0);
+    cancelAnimationFrame(turning.current);
+    const step = () => {
+      const left = goal - v.turn;
+      v.turn = Math.abs(left) < 0.002 ? goal : v.turn + left * 0.12;
+      place(); send.current();
+      if (v.turn !== goal) turning.current = requestAnimationFrame(step);
+    };
+    step();
+    return () => cancelAnimationFrame(turning.current);
+  }, [route]); // eslint-disable-line react-hooks/exhaustive-deps
   const toSheet = ([sx, sy]: [number, number]): [number, number] => {
     // The sheet point (x, y, 0) that the matrix puts at (sx, sy): two equations, two unknowns
     const m = matrix();
@@ -234,7 +264,6 @@ export function TouchMap({ areas, model, palette, picked, route, onPick, onRoute
       if (n >= 3) {
         // Three fingers: move the map
         v.x += dx; v.y += dy;
-        onPan(dx / size.w, dy / size.h);
       } else {
         // Two fingers: turn and tilt by their movement, size by their distance. Like holding the near edge of
         // the map: fingers to the right turn its near side right; fingers up push its far side away.
@@ -242,11 +271,9 @@ export function TouchMap({ areas, model, palette, picked, route, onPick, onRoute
         v.turn += turn; // the same way the screen's map turns
         v.tilt = Math.min(MAX_TILT, Math.max(0, v.tilt + tilt));
         v.size = Math.min(6, Math.max(0.5, v.size * k));
-        onOrbit(turn, tilt);
-        if (k !== 1) onZoom(k);
       }
       g.d = d; g.mid = mid;
-      place();
+      place(); sendPose();
       return;
     }
     const q = toSheet(p);
@@ -320,18 +347,18 @@ export function routeSummary(route: Route, model: PriceModel) {
   return { count: new Set(rows.map((r) => r.dong)).size, km: route.runs.reduce((t, r) => t + r.km, 0), actual, live, buy: actual - live, jump };
 }
 
-// The cross-section: along the path from left to right, each area as wide as the path runs in it,
-// 살기 below and 사기 above, as tall as the money. Like a terrain profile, but of the price.
+// The cross-section: the areas along the path from left to right, in the order it crosses them, each a slim bar
+// (살기 below, 사기 above, as tall as the money), evenly spaced. Like a terrain profile, but of the price.
 export function Section({ route, model, money, areaName, palette, big = false, lang = "ko" }: {
   route: Route; model: PriceModel; money: (x: number) => string; areaName: (k: number) => string; palette: Palette; big?: boolean; lang?: Lang;
 }) {
   const en = lang === "en";
   const byArea = new Map(model.dongs.map((d) => [d.dong, d]));
-  const total = route.runs.reduce((t, r) => t + r.km, 0) || 1;
+  // Each area once, where the path first enters it (areas without a price are left out)
+  const order = [...new Set(route.runs.map((r) => r.dong))].filter((k) => byArea.has(k));
   const top = Math.max(1, ...route.runs.map((r) => byArea.get(r.dong)?.actual ?? 0));
   const W = 1000, H = big ? 460 : 380, base = H - 120, tall = base - 40;
   const sum = routeSummary(route, model);
-  let x = 0;
   return (
     <div className={styles.section}>
       <p>
@@ -345,22 +372,19 @@ export function Section({ route, model, money, areaName, palette, big = false, l
         </p>
       )}
       {/* Room on the left for the first slanted names */}
-      <svg viewBox={`-140 0 ${W + 140} ${H}`} preserveAspectRatio="none">
-        {route.runs.map((r, j) => {
-          const w = (r.km / total) * W, x0 = x;
-          x += w;
-          const d = byArea.get(r.dong);
-          if (!d) return <rect key={j} x={x0} y={base - 2} width={Math.max(0.5, w - 1)} height={2} fill={palette.ground} />;
+      <svg viewBox={`-140 0 ${W + 180} ${H}`}>
+        {order.map((k, j) => {
+          const d = byArea.get(k)!, slot = W / order.length, w = Math.min(44, slot * 0.4), cx = slot * (j + 0.5);
           const hl = (d.live / top) * tall, hb = (d.buy / top) * tall;
-          // A long line crosses many areas: then only the wider ones get a name
-          const named = (j === 0 || route.runs[j - 1].dong !== r.dong) && (route.runs.length <= 16 || w > 26);
+          // A long line crosses many areas: then only every few get a name
+          const named = order.length <= 16 || j % Math.ceil(order.length / 16) === 0;
           return (
-            <g key={j}>
-              <rect x={x0} y={base - hl} width={Math.max(0.5, w - 1)} height={hl} fill={palette.live} />
-              <rect x={x0} y={base - hl - hb - 3} width={Math.max(0.5, w - 1)} height={hb} fill={palette.buy} />
-              {w > 70 && <text x={x0 + w / 2} y={base - hl - hb - 10} fill={palette.ink} fontSize={24} textAnchor="middle">{money(d.actual)}</text>}
+            <g key={k}>
+              <rect x={cx - w / 2} y={base - hl} width={w} height={hl} fill={palette.live} />
+              <rect x={cx - w / 2} y={base - hl - hb - 3} width={w} height={hb} fill={palette.buy} />
+              {slot > 60 && <text x={cx} y={base - hl - hb - 12} fill={palette.ink} fontSize={24} textAnchor="middle">{money(d.actual)}</text>}
               {/* The name under the bar, slanted so neighbours do not overlap */}
-              {named && <text transform={`translate(${x0 + w / 2} ${base + 14}) rotate(-40)`} fill={palette.ink} fontSize={22} textAnchor="end" dominantBaseline="middle">{areaName(r.dong)}</text>}
+              {named && <text transform={`translate(${cx} ${base + 14}) rotate(-40)`} fill={palette.ink} fontSize={22} textAnchor="end" dominantBaseline="middle">{areaName(k)}</text>}
             </g>
           );
         })}
@@ -371,7 +395,7 @@ export function Section({ route, model, money, areaName, palette, big = false, l
 }
 
 // The whole iPad in touch mode: the map fills it; what was picked floats over it on the right, see-through.
-export function TouchPanel({ title, top, areas, model, palette, picked, route, spread, onPick, onRoute, onOrbit, onZoom, onPan, areaName, label, money, link, water, marks, lang = "ko" }: {
+export function TouchPanel({ title, top, areas, model, palette, picked, route, spread, onSpread, onPick, onRoute, onPose, areaName, label, money, link, water, marks, lang = "ko" }: {
   title: string;
   top: React.ReactNode; // the city switcher
   areas: District[];
@@ -379,12 +403,11 @@ export function TouchPanel({ title, top, areas, model, palette, picked, route, s
   palette: Palette;
   picked: number | null;
   route: Route | null;
-  spread: number; // from the hands only: shown, not changed here
+  spread: number; // the pillars: the slider at the bottom, or two open hands in front of the camera
+  onSpread: (spread: number) => void;
   onPick: (area: number | null) => void;
   onRoute: (route: Route | null) => void;
-  onOrbit: (turn: number, tilt: number) => void;
-  onZoom: (factor: number) => void;
-  onPan: (dx: number, dy: number) => void;
+  onPose: (pose: Pose) => void;
   areaName: (k: number) => string;
   label?: (k: number) => string; // a shorter name, on the map and in the cross-section
   money: (x: number) => string;
@@ -402,7 +425,7 @@ export function TouchPanel({ title, top, areas, model, palette, picked, route, s
       {areas.length ? (
         <TouchMap areas={areas} model={model} palette={palette} picked={picked} route={route} room={0.36}
           onPick={(k) => { onRoute(null); onPick(k); }} onRoute={(r) => { onPick(null); onRoute(r); }}
-          onOrbit={onOrbit} onZoom={onZoom} onPan={onPan} areaName={short} water={water} />
+          onPose={onPose} areaName={short} water={water} />
       ) : <p className={styles.touchLoading}>{tr(lang, "지도 불러오는 중…")}</p>}
       <div className={styles.touchTop}>{top}</div>
       <div className={styles.touchFoot}>
@@ -413,19 +436,23 @@ export function TouchPanel({ title, top, areas, model, palette, picked, route, s
             <><b>톡</b> 동네 하나 · <b>쓱 긋기</b> 지나간 동네 모두 · <b>두 손가락</b> 돌리기 · 기울이기 · 오므려 크기 · <b>세 손가락</b> 옮기기</>
           )}
         </p>
-        <div className={styles.touchSpread}>
-          {marks?.spread}{en ? "Pillars: open both hands in front of the camera" : "기둥: 카메라 앞에서 두 손을 벌려요"} <span><i style={{ width: `${spread * 100}%`, background: palette.buy }} /></span>
-        </div>
+        {/* The pillars: anyone can slide them up and down (or open both hands, palms facing, in front of the camera) */}
+        <label className={styles.touchSpread}>
+          {marks?.spread}<b>{en ? "Pillars" : "기둥"}</b>
+          <input type="range" min={0} max={1} step={0.01} value={spread} onChange={(e) => onSpread(+e.target.value)}
+            style={{ accentColor: palette.buy, ["--fill" as string]: `${spread * 100}%`, ["--tone" as string]: palette.buy }} />
+          <span>{en ? "or open both hands, palms facing" : "또는 두 손바닥을 마주 보고 벌려요"}</span>
+        </label>
         {link}
       </div>
       <aside className={styles.touchSide}>
+        <div className={styles.touchSideBody}>
         <h1>{title}{route && marks?.actual}</h1>
         {!model ? (
           <p className={styles.small}>{tr(lang, "실거래 모델을 기다리는 중…")}</p>
         ) : route ? (
           <>
             <Section route={route} model={model} money={money} areaName={short} palette={palette} lang={lang} />
-            <button className={styles.explode} onClick={() => onRoute(null)}>{tr(lang, "선 지우기")}</button>
           </>
         ) : (
           <>
@@ -433,10 +460,13 @@ export function TouchPanel({ title, top, areas, model, palette, picked, route, s
             <Breakdown model={model} area={picked} money={money} palette={palette} className={styles.partBars}
               marks={marks && { actual: marks.actual, live: marks.live, other: marks.other }} lang={lang} />
             {marks?.twin}
-            {mine && <button className={styles.explode} onClick={() => onPick(null)}>{tr(lang, "선택 지우기")}</button>}
             {!mine && <p className={styles.small}>{en ? "Tap a place on the map, or draw a line with your finger. The darker the gold, the bigger the buying share of the price." : "지도에서 동네를 톡 누르거나, 손가락으로 쓱 그어 보세요. 진할수록 값에서 사기 몫이 커요."}</p>}
           </>
         )}
+        </div>
+        {/* Always at the very bottom of the panel */}
+        {model && route && <button className={`${styles.explode} ${styles.touchClear}`} onClick={() => onRoute(null)}>{tr(lang, "선 지우기")}</button>}
+        {model && !route && mine && <button className={`${styles.explode} ${styles.touchClear}`} onClick={() => onPick(null)}>{tr(lang, "선택 지우기")}</button>}
       </aside>
     </main>
   );

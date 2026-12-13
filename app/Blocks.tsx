@@ -11,7 +11,7 @@ import type { District } from "./modern";
 import type { Palette } from "./palettes";
 import type { PriceModel } from "./price";
 import type { Terrain } from "./terrain";
-import type { Route } from "./Touch";
+import type { Pose, Route } from "./Touch";
 import { sound } from "./sound";
 import { tr, type Lang } from "./lang";
 
@@ -37,9 +37,12 @@ const PIECE = 2; // world units across the picked 동's tower of parts
 const SHOW = 9; // world units for the picked 동's whole price, in its tower
 const SPLIT = 0.4; // world units between two parts of the tower, fully apart
 const FLOAT = 2.5; // world units the tower floats above its 동, fully apart: taken out of the map
-const DIM = 0.1; // how much of the rest of the map still shows while a 동 is taken apart
-const TWIN_X = -12.5; // world units left of the picked tower: the twin, past the 살기 값 and 사기 값 tags
+const DIM = 0.4; // how much of the rest of the map still shows while a 동 is taken apart
+const TWIN_X = -13.5; // world units left of the picked tower: the twin, past the 살기 parts' names
 const TWIN_W = 0.9; // the twin's width: small beside the picked tower (PIECE)
+// The view the screen opens with (the camera set below): its turn, its tilt from straight down and its distance.
+// The iPad's pose (Touch.tsx) is counted from here: turned 0, flat and size 1 on the iPad = this view.
+const THETA0 = Math.atan2(-1, 24), PHI0 = Math.acos(12 / Math.hypot(1, 12, 24)), DIST0 = Math.hypot(1, 12, 24);
 const LABEL = 0.95; // world units high, one line of a tower label: big, the screen is low-resolution
 const PILLAR = 7; // world units for the highest price, in the pillar styles (lower than the blocks: there are many more)
 
@@ -103,7 +106,7 @@ const LOW = 4.5; // world units for the highest price in the 100 m styles: low, 
 
 const smooth = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 
-export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread, onSpread, palette, picked, onPick, groundMap, areaName, control, columns = "dense", buyLook = "solid", cells, waterBelow, rivers, route, twin, lang = "ko" }: {
+export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread, onSpread, palette, picked, onPick, groundMap, areaName, control, columns = "dense", buyLook = "solid", cells, waterBelow, rivers, route, twin, lang = "ko", pose }: {
   terrain: Terrain;
   isWater: Uint8Array;
   cellArea: Int16Array;
@@ -124,6 +127,7 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
   waterBelow?: number; // for the ground's water (see Ground.tsx)
   rivers?: { mask: Uint8Array; cols: number; rows: number } | null; // more water for the ground (see Ground.tsx)
   route?: Route | null; // a line drawn on the iPad: drawn on the ground, its areas lit, the rest faded back
+  pose?: React.MutableRefObject<Pose | null>; // the screen: the iPad's touch map pose, which sets the view (Touch.tsx)
   twin?: number | null; // the picked 동's twin (price.ts twinOf): a small tower beside its tower, on the same scale
   lang?: Lang;
 }) {
@@ -487,36 +491,50 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
     if (near !== wide.current) { wide.current = near; glide.current = 150; }
     // After a pick or a line, the view moves in until what was chosen fills the screen. Hands closed: from above,
     // onto their borders on the ground. Hands open: a little from the side, so the towers stand up. Nothing: back out.
-    if (orbit && glide.current > 0) {
-      glide.current--;
+    // With an iPad (pose): every frame, the view eases to the iPad's pose, so the two always match; a pick or a line
+    // moves in on it, still turned the way the iPad is. Without one (on a computer): a glide after each change only.
+    const p = pose?.current ?? null;
+    if (orbit && (p || glide.current > 0)) {
+      if (!p) glide.current--;
       const half = Math.tan(((camera as THREE.PerspectiveCamera).fov * Math.PI) / 360), aspect = 3.2; // the screen is 3.2 times wider than high
       const view = new THREE.Spherical().setFromVector3(camera.position.clone().sub(orbit.target));
-      let dist = 27, phi = 0.95, theta = view.theta;
+      let dist = 27, phi = 0.95, theta = p ? THETA0 + p.turn : view.theta;
+      const right = () => new THREE.Vector3(Math.cos(theta), 0, -Math.sin(theta)), ahead = () => new THREE.Vector3(-Math.sin(theta), 0, -Math.cos(theta));
       if (towers) {
         const b = towers.box, one = towers.list.length === 1;
         const tall = near ? (towers.float + towers.show + GAP + b.parts * towers.split) * Math.max(0.4, spread) : 0;
         if (one) {
-          // above its middle: the formula line covers the top of the screen
-          wantTarget.set(b.x, b.base + tall * 0.68, b.z);
-          dist = near ? Math.max(8, b.span * 1.1, (tall * 0.78) / half) : Math.max(3.5, b.span * 1.5);
+          // the tower and its words above it (the sums and the name), a little above the middle: the formula line covers the top
+          const all = tall + (near ? 6 * Math.max(0.4, spread) : 0);
+          wantTarget.set(b.x, b.base + all * 0.6, b.z);
+          dist = near ? Math.max(8, b.span * 1.1, (all * 0.62) / half) : Math.max(3.5, b.span * 1.5);
           phi = near ? 1.2 : 0.75;
         } else {
-          // Several: look at the line from the side (the side nearer the view now), so the towers stand in a row
-          // across the screen, left of the section panel (the row fills about 60% of the width)
-          const a = Math.atan2(-b.dir[1], b.dir[0]), wrap = (r: number) => Math.atan2(Math.sin(r), Math.cos(r));
-          theta = Math.abs(wrap(a - view.theta)) < Math.PI / 2 ? a : a + Math.PI;
+          // Several: look at the line from the side, so the towers stand in a row across the screen, left of the
+          // section panel (the row fills about 60% of the width). With an iPad, the iPad turns its map that way.
+          if (!p) {
+            const a = Math.atan2(-b.dir[1], b.dir[0]), wrap = (r: number) => Math.atan2(Math.sin(r), Math.cos(r));
+            theta = Math.abs(wrap(a - view.theta)) < Math.PI / 2 ? a : a + Math.PI;
+          }
           // (hands closed: from higher up, which sees less across, so further back)
           dist = Math.max(4, (b.long / (2 * half * aspect * 0.6)) * (near ? 1 : 1.7), near ? (tall * 1.05) / half : 0);
           phi = near ? 1.15 : 0.8;
-          const right = new THREE.Vector3(Math.cos(theta), 0, -Math.sin(theta)).multiplyScalar(0.17 * 2 * dist * half * aspect);
-          wantTarget.set(b.x, b.base + tall * 0.62, b.z).add(right);
+          wantTarget.set(b.x, b.base + tall * 0.62, b.z).add(right().multiplyScalar(0.17 * 2 * dist * half * aspect));
         }
+      } else if (p) {
+        // The iPad's pose: its size brings the view closer, its tilt leans the view to the side, and its move slides
+        // the map the same way on the screen (as shares of the map's longer side, WIDTH here)
+        const size = Math.max(0.2, p.size);
+        dist = DIST0 / size;
+        phi = PHI0 + (p.tilt * (1.42 - PHI0)) / 1.1;
+        wantTarget.set(0, 2, 0).add(right().multiplyScalar((-p.x * WIDTH) / size)).add(ahead().multiplyScalar((p.y * WIDTH) / size));
       } else wantTarget.set(0, 2, 0);
-      const step = wantTarget.clone().sub(orbit.target).multiplyScalar(0.06);
+      const k = p ? 0.1 : 0.06;
+      const step = wantTarget.clone().sub(orbit.target).multiplyScalar(k);
       orbit.target.add(step);
-      view.radius += (dist - view.radius) * 0.06;
-      view.phi += (phi - view.phi) * 0.06;
-      view.theta += Math.atan2(Math.sin(theta - view.theta), Math.cos(theta - view.theta)) * 0.06;
+      view.radius += (dist - view.radius) * k;
+      view.phi += (phi - view.phi) * k;
+      view.theta += Math.atan2(Math.sin(theta - view.theta), Math.cos(theta - view.theta)) * k;
       camera.position.copy(orbit.target).add(new THREE.Vector3().setFromSpherical(view));
       orbit.update();
     }
@@ -600,22 +618,26 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
   const o = Math.max(0.002, spread);
   const topOf = (t: NonNullable<typeof towers>["list"][number]) => t.base + (towers!.float + t.high * towers!.unit + GAP + t.laid.length * towers!.split) * o;
   const small = towers ? Math.min(0.75, Math.max(0.25, towers.box.long * 0.045)) : 0; // several: tags sized to the row
+  // One tower: the 살기 parts' names to its left, the 사기 parts' to its right, each beside its part (pushed up only
+  // when two would overlap), so the words stay as tall as the tower; 살기 값 and 사기 값 on top of their column,
+  // the 동's name above everything.
   const towerLabels = (() => {
     if (!towers || !mine) return null;
     const t = towers.list[0], unit = towers.unit, n = t.laid.length; // where the tower ends up
     const at = (p: (typeof t.laid)[number], i: number, h: number) => t.base + (FLOAT + h * unit + p.lift * GAP + i * SPLIT) * o;
-    let last = -Infinity;
-    const parts = t.laid.map((p, i) => {
-      const y = Math.max(at(p, i, (p.from + p.to) / 2), last + LABEL * 1.15);
-      last = y;
-      return { p, i, y };
-    });
-    const middle = (tone: "live" | "buy") => {
-      const ys = parts.filter(({ p }) => (tone === "live" ? p.tone === "live" : p.tone !== "live")).map(({ p, i }) => at(p, i, (p.from + p.to) / 2));
-      return (Math.min(...ys) + Math.max(...ys)) / 2;
+    const column = (left: boolean) => {
+      let last = -Infinity;
+      return t.laid.flatMap((p, i) => {
+        if ((p.tone === "live") !== left) return [];
+        const y = Math.max(at(p, i, (p.from + p.to) / 2), last + LABEL * 1.15);
+        last = y;
+        return [{ p, i, y, left }];
+      });
     };
-    const live = middle("live");
-    return { parts, live, buy: Math.max(middle("buy"), live + 3), top: Math.max(last, at(t.laid[n - 1], n - 1, t.high)) + 1.6 };
+    const live = column(true), buy = column(false);
+    const end = (c: typeof live) => (c.length ? c[c.length - 1].y : -Infinity);
+    const sumAt = Math.max(end(live), end(buy)) + LABEL * 1.15 + 1.4; // both sums on one line, above both columns
+    return { parts: [...live, ...buy], live: sumAt, buy: sumAt, top: Math.max(sumAt + 1.5, at(t.laid[n - 1], n - 1, t.high) + 1.6) + 1.4 };
   })();
   const [cx, cz] = towers?.list[0].centre ?? [0, 0];
   // The twin's tower: where it stands (see the JSX), in world units, as the hands open
@@ -680,13 +702,13 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
       {/* The labels turn with the view, so they always stand beside the tower: parts on the right, sums on the left */}
       {labelsOn && towerLabels && mine && (
         <Billboard position={[cx, 0, cz]} lockX lockZ>
-          {towerLabels.parts.map(({ p, i, y }) => (
-            <Tag key={i} lines={[`${tr(lang, p.label)} ${i === 0 ? amount(p.value) : sign(p.value)}`]} position={[PIECE * 0.75, y, 0]} size={LABEL}
-              color={toneColor(p)} anchor={[0, 0.5]} />
+          {towerLabels.parts.map(({ p, i, y, left }) => (
+            <Tag key={i} lines={[`${tr(lang, p.label)} ${i === 0 ? amount(p.value) : sign(p.value)}`]} position={[left ? -PIECE * 0.75 : PIECE * 0.75, y, 0]} size={LABEL}
+              color={toneColor(p)} anchor={left ? [1, 0.5] : [0, 0.5]} />
           ))}
           <Tag lines={[areaName(mine.dong)]} position={[0, towerLabels.top, 0]} size={1.7} color={palette.mark} />
-          <Tag lines={[tr(lang, "살기 값"), amount(mine.live)]} position={[-PIECE * 0.75, towerLabels.live, 0]} size={1.3} color={palette.live} anchor={[1, 0.5]} />
-          <Tag lines={[tr(lang, "사기 값"), amount(mine.buy)]} position={[-PIECE * 0.75, towerLabels.buy, 0]} size={1.3} color={palette.buy} anchor={[1, 0.5]} />
+          <Tag lines={[`${tr(lang, "살기 값")} ${amount(mine.live)}`]} position={[-PIECE * 0.75, towerLabels.live, 0]} size={1.3} color={palette.live} anchor={[1, 0.5]} />
+          <Tag lines={[`${tr(lang, "사기 값")} ${amount(mine.buy)}`]} position={[PIECE * 0.75, towerLabels.buy, 0]} size={1.3} color={palette.buy} anchor={[0, 0.5]} />
           {/* The twin: a slim tower further left, on the same scale (its whole price is about this 동's 살기 값) */}
           {twinTower && (
             <>

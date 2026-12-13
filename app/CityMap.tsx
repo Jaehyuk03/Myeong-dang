@@ -7,7 +7,7 @@ import { CITIES, type City, type CityKey } from "./cities";
 import { computeScores, type Scores } from "./fengshui";
 import { Breakdown } from "./Layers";
 import { Blocks, type BuyLook, type ColumnStyle } from "./Blocks";
-import { Section, TouchPanel, routeSummary, type Route } from "./Touch";
+import { Section, TouchPanel, routeSummary, type Pose, type Route } from "./Touch";
 import type { GapControl } from "./Gap";
 import { districtOfCells, type District } from "./modern";
 import { PALETTES, type Palette } from "./palettes";
@@ -92,7 +92,7 @@ export const SCREEN_FRAME: React.CSSProperties = {
   width: "min(100vw, calc(100vh * 1920 / 602))", height: "auto", aspectRatio: "1920 / 602",
 };
 
-export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, onSpread, pick: sharedPick, onPick, onCity, control, link, columns, buyLook, palette = PALETTES[1], route = null, onRoute, touch = false, onTouch, onOrbit, onZoom, onPan, cityButtons, cityPicker, lang = "ko" }: {
+export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, onSpread, pick: sharedPick, onPick, onCity, control, link, columns, buyLook, palette = PALETTES[1], route = null, onRoute, touch = false, onTouch, onPose, pose, cityButtons, cityPicker, lang = "ko" }: {
   city: CityKey;
   role?: Role;
   spread?: number;
@@ -109,9 +109,8 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
   onRoute?: (route: Route | null) => void;
   touch?: boolean; // the iPad: the map to touch instead of the panels
   onTouch?: (touch: boolean) => void;
-  onOrbit?: (turn: number, tilt: number) => void;
-  onZoom?: (factor: number) => void;
-  onPan?: (dx: number, dy: number) => void;
+  onPose?: (pose: Pose) => void; // iPad: the touch map's pose, to the screen
+  pose?: React.MutableRefObject<Pose | null>; // screen: the iPad's last pose, which sets the view
   cityButtons?: React.ReactNode;
   cityPicker?: React.ReactNode; // the iPad's city switcher (CityPicker.tsx)
   lang?: Lang; // Korean or English, on the screen and the touch view (lang.ts)
@@ -241,8 +240,8 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
   if (role === "ipad" && touch) {
     return (
       <TouchPanel title={`${en ? "Myeong-dang" : "명당"} · ${cityName}`} top={cityPicker} lang={lang} areas={areas} model={model} palette={palette}
-        picked={pick} route={route} spread={spread} onPick={setPick} onRoute={(r) => onRoute?.(r)}
-        onOrbit={(turn, tilt) => onOrbit?.(turn, tilt)} onZoom={(k) => onZoom?.(k)} onPan={(dx, dy) => onPan?.(dx, dy)} areaName={(k) => areaName[k] ?? ""} money={city.money}
+        picked={pick} route={route} spread={spread} onSpread={setSpread} onPick={setPick} onRoute={(r) => onRoute?.(r)}
+        onPose={(p) => onPose?.(p)} areaName={(k) => areaName[k] ?? ""} money={city.money}
         water={terrain && fs ? { mask: fs.isWater, cols: terrain.cols, rows: terrain.rows, bounds: terrain.bounds } : null}
         link={link && <p className={`${styles.link} ${link.connected ? styles.linked : ""}`}>{link.text}</p>} />
     );
@@ -259,7 +258,7 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
           {model && (
             <Blocks terrain={terrain} isWater={fs.isWater} cellArea={cellArea} areas={areas} model={model} money={city.money}
               spread={spread} onSpread={wheelSpread} palette={palette} picked={pick} onPick={pickOne} control={control}
-              areaName={(k) => areaName[k]} columns={columns} buyLook={buyLook} cells={cells} waterBelow={city.waterBelow} rivers={rivers} route={route} lang={lang} />
+              areaName={(k) => areaName[k]} columns={columns} buyLook={buyLook} cells={cells} waterBelow={city.waterBelow} rivers={rivers} route={route} lang={lang} pose={pose} />
           )}
         </Canvas>
       ) : (

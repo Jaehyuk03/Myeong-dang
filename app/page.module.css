@@ -873,22 +873,47 @@
 .touchSpread {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  opacity: 0.8;
+  gap: 12px;
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: rgba(10, 12, 16, 0.55);
+  font-size: 13px;
+}
+
+.touchSpread b {
+  font-size: 15px;
 }
 
 .touchSpread span {
-  width: 160px;
-  height: 4px;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.12);
-  overflow: hidden;
+  opacity: 0.6;
+  font-size: 12px;
 }
 
-.touchSpread i {
-  display: block;
-  height: 100%;
+/* The pillar slider: big enough for a visitor's finger */
+.touchSpread input {
+  width: 260px;
+  height: 32px;
+  margin: 0;
+  touch-action: none;
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+}
+
+.touchSpread input::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--tone) var(--fill), rgba(255, 255, 255, 0.15) var(--fill));
+}
+
+.touchSpread input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 28px;
+  height: 28px;
+  margin-top: -10px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
 }
 
 /* The floating panel: see-through, the map shows behind it */
@@ -898,13 +923,28 @@
   right: 16px;
   bottom: 88px;
   width: 34%;
-  overflow-y: auto;
-  padding: 18px 20px 24px;
+  display: flex;
+  flex-direction: column;
+  padding: 18px 20px 16px;
   border-radius: 20px;
   background: rgba(14, 16, 20, 0.5);
   backdrop-filter: blur(18px) saturate(1.2);
   -webkit-backdrop-filter: blur(18px) saturate(1.2);
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+}
+
+/* What was picked scrolls; the clear button stays at the bottom of the panel */
+.touchSideBody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.explode.touchClear {
+  flex: none;
+  margin: 12px 0 0;
+  padding: 12px 4px;
+  font-size: 15px;
 }
 
 .touchSide h1 {
@@ -1044,6 +1084,11 @@
   line-height: 1.5;
 }
 
+/* The amounts do not break in the middle */
+.section p span {
+  white-space: nowrap;
+}
+
 .section svg {
   display: block;
   width: 100%;
@@ -1127,7 +1172,8 @@
 
 /* The exhibition screen is low-resolution: its words bigger, so they read from a few steps away */
 .onScreen .formula {
-  font-size: clamp(20px, 2.1vw, 42px);
+  top: 3%;
+  font-size: clamp(16px, 1.45vw, 28px); /* it reads well already: no bigger, so it covers less of the map */
 }
 
 .onScreen .legend {

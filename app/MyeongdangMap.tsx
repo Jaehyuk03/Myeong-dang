@@ -8,7 +8,7 @@ import type { CityKey } from "./cities";
 import { Exploded, type Sheet } from "./Exploded";
 import { Blocks, type BuyLook, type ColumnStyle } from "./Blocks";
 import { Breakdown } from "./Layers";
-import { Section, TouchPanel, routeSummary, type Route } from "./Touch";
+import { Section, TouchPanel, routeSummary, type Pose, type Route } from "./Touch";
 import { CityPicker } from "./CityPicker";
 import { sound } from "./sound";
 import type { GapControl } from "./Gap";
@@ -234,7 +234,10 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
     </>
   );
   const cityPicker = <CityPicker cities={en ? CITY_NAMES_EN : CITY_NAMES} value={city} onChange={chooseCity} />;
-  const panRemote = (dx: number, dy: number) => sync.send("pan", [dx, dy]);
+  // The iPad's touch map sends its whole pose (Touch.tsx); the screen keeps the last one and sets its view from it
+  const posePhone = (p: Pose) => sync.send("pose", p);
+  const pose = useRef<Pose | null>(null);
+  useEffect(() => { if (role === "screen") sync.on("pose", (d) => { pose.current = d as Pose; }); }, [role, sync]);
 
   // ---- Sound effects (sound.ts): on the screen and the laptop, never the iPad ----
   const [soundReady, setSoundReady] = useState(true);
@@ -649,7 +652,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
       <>
         <CityMap city={city} role={role} spread={spread} onSpread={setSpread} pick={cityPick} onPick={setCityPick}
           onCity={chooseCity} control={gapControl} columns={COLUMNS} buyLook={BUY_LOOK}
-          palette={palette} route={route} onRoute={setRoute} touch={touch} onTouch={setTouch} onOrbit={remoteActions.orbit} onZoom={remoteActions.zoom} onPan={panRemote}
+          palette={palette} route={route} onRoute={setRoute} touch={touch} onTouch={setTouch} onPose={posePhone} pose={pose}
           cityButtons={cityButtons} cityPicker={cityPicker} lang={lang}
           link={role === "solo" ? undefined : { text: `${role === "screen" ? "스크린" : "아이패드"} · ${sync.status}`, connected: sync.connected }} />
         {role !== "screen" && handsDock}
@@ -666,8 +669,8 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
     return (
       <>
         <TouchPanel title={en ? "Myeong-dang · Seoul" : "명당 · 서울"} top={cityPicker} lang={lang} areas={dongs} model={model} palette={palette}
-          picked={gapPick} route={route} spread={spread} onPick={setGapPick} onRoute={setRoute}
-          onOrbit={remoteActions.orbit} onZoom={remoteActions.zoom} onPan={panRemote} areaName={dongName} label={(k) => dongs[k]?.name ?? ""} money={money} link={link}
+          picked={gapPick} route={route} spread={spread} onSpread={setSpread} onPick={setGapPick} onRoute={setRoute}
+          onPose={posePhone} areaName={dongName} label={(k) => dongs[k]?.name ?? ""} money={money} link={link}
           water={terrain && fs ? { mask: fs.isWater, cols: terrain.cols, rows: terrain.rows, bounds: terrain.bounds } : null}
           marks={helpHere ? {
             actual: dot("words"), spread: dot("object"), live: dot("method"), other: dot("other"), hint: dot("blank"),
@@ -701,7 +704,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
             cellDong && fsTotal && model && (
               <Blocks terrain={terrain} isWater={fs.isWater} cellArea={cellDong} areas={dongs} model={model} money={money} lang={lang} twin={gapTwin?.dong ?? null}
                 spread={spread} onSpread={wheelSpread} palette={palette} picked={gapPick} onPick={pickOne} control={gapControl}
-                groundMap={show.satellite ? satelliteMap : null} areaName={(k) => dongs[k].name} columns={COLUMNS} buyLook={BUY_LOOK} cells={cells} route={route} />
+                groundMap={show.satellite ? satelliteMap : null} areaName={(k) => dongs[k].name} columns={COLUMNS} buyLook={BUY_LOOK} cells={cells} route={route} pose={pose} />
             )
           ) : exploded ? (
             <Exploded terrain={terrain} sheets={sheets} onHoverChange={setHoverSheet}
