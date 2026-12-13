@@ -1259,3 +1259,11 @@
 .langButton .on {
   color: #fff;
 }
+
+/* The ♪ list: a short line under the layers */
+.palettes small {
+  max-width: 190px;
+  padding: 2px 4px;
+  font-size: 11px;
+  opacity: 0.7;
+}
