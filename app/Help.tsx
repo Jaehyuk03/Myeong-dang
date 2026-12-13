@@ -1,6 +1,7 @@
 "use client";
 
 import type { CSSProperties, ReactNode } from "react";
+import type { Lang } from "./lang";
 import type { Palette } from "./palettes";
 import styles from "./help.module.css";
 
@@ -28,9 +29,13 @@ export type Facts = {
   palette: Palette;
 };
 
-type Item = {
-  id: HelpId;
+type Text = {
   title: string;
+  card: (f: Facts) => ReactNode;
+  note: (f: Facts) => ReactNode;
+};
+type Item = Text & {
+  id: HelpId;
   card: (f: Facts) => ReactNode; // the screen: a few lines, for the audience
   note: (f: Facts) => ReactNode; // the iPad: what the presenter says
 };
@@ -136,6 +141,7 @@ export const HELP: Item[] = [
           <li>쌍둥이 = 실거래가가 이 동의 살기 값과 가장 비슷한 동이에요.</li>
           <li>사기 몫이 이미 큰 동은 빼고, 사기 몫이 서울 중간 이하인 동 가운데서 골라요.</li>
           <li>뜻: 이 동에 살면서 내는 값 가운데 &lsquo;살기&rsquo; 몫만 내면, 쌍둥이 동에 살 수 있어요.</li>
+          <li>스크린에서는 탑 왼쪽에 작게, 같은 축척으로 서 있어요. 이 동의 실거래가 가운데 살기 값만큼의 집이에요.</li>
         </ul>
         {f.twin && (
           <p className={styles.example}>{f.name} {f.actual} (살기 {f.live}) ↔ {f.twin.name} {f.twin.actual} (사기 몫 {f.twin.share}%)</p>
@@ -191,6 +197,153 @@ export const HELP: Item[] = [
   },
 ];
 
+// The same six in English (the "EN/한" button). Facts come in English then (money as ₩, "Seoul average").
+const EN: Record<HelpId, Text> = {
+  words: {
+    title: "Living value · Buying value",
+    card: (f) => (
+      <>
+        <p className={styles.big}>Sale price = <Live f={f}>living value</Live> + <Buy f={f}>buying value</Buy></p>
+        <p><Live f={f}>Living value</Live>: what you pay because the land is good to live on. Mountains and water, sunlight, daily life nearby.</p>
+        <p><Buy f={f}>Buying value</Buy>: what is added because homes are bought and sold. Jobs, subway, schools, and an unexplained share.</p>
+        <p className={styles.example}>{f.name} · 84㎡ : {f.actual} = <Live f={f}>{f.live}</Live> + <Buy f={f}>{f.buy} ({f.buyShare}%)</Buy></p>
+      </>
+    ),
+    note: (f) => (
+      <>
+        <p>One price holds two kinds of reasons: that is where this work starts. In Korean, &lsquo;to live&rsquo; is <i>salda</i> and &lsquo;to buy&rsquo; is <i>sada</i>: 살기 and 사기.</p>
+        <ul>
+          <li><Live f={f}>Living value</Live>: what the land itself is worth to live on. The five criteria of traditional feng shui (pungsu), the Han River and facing south, hospitals and shops nearby.</li>
+          <li><Buy f={f}>Buying value</Buy>: the sale price minus the living value. What the market pays for jobs within reach, subway stations, school districts, and a share the model cannot explain.</li>
+          <li>Every number is for one 84㎡ apartment, the standard Korean family size, in won.</li>
+          <li>The formula line on top of the screen always shows this sum for the place on view (or Seoul&rsquo;s average).</li>
+        </ul>
+        <p className={styles.example}>Now: {f.name} {f.actual} = living {f.live} + buying {f.buy}. {f.buyShare}% of the price is buying value.</p>
+      </>
+    ),
+  },
+  object: {
+    title: "The screen and the 3D object",
+    card: (f) => (
+      <>
+        <p>The ground is Seoul&rsquo;s real terrain. A pillar stands on every 100 m of it.</p>
+        <p>The lower pillar is the <Live f={f}>living value</Live>, the one on top the <Buy f={f}>buying value</Buy>. Height is money.</p>
+        <p>Open your hands and they rise from the ground; fully open, they stop at the real ratio. What rises above is that spot&rsquo;s buying value.</p>
+      </>
+    ),
+    note: (f) => (
+      <ul>
+        <li>Ground: Seoul&rsquo;s real elevation on a 100 m grid. The Han and the streams show as water.</li>
+        <li>One pillar = one 100 m cell, the price of an 84㎡ apartment there. Each cell differs a little from its 동&rsquo;s average by its own conditions (at most 1.4 times).</li>
+        <li>Lower <Live f={f}>living pillar</Live>, upper <Buy f={f}>buying pillar</Buy>. All of Seoul is on one scale, so fully open shows the real ratio.</li>
+        <li>Hands together: only the ground. Opening the hands is opening one price into two.</li>
+        <li>Pick a 동 and its pillar comes apart into a tower: base land → living parts → buying parts → the unexplained share. Wood sounds for living parts, coins for buying parts.</li>
+        <li>On the iPad: tap for one 동, draw a line for every 동 it crosses and a cross-section.</li>
+      </ul>
+    ),
+  },
+  method: {
+    title: "How it is counted",
+    card: (f) => (
+      <>
+        <p><b>① Feng shui as numbers</b> · five criteria from the terrain, each 0–1: ridge behind, shelter of hills, water in front, a gentle site, facing south.</p>
+        <p><b>② Hedonic price model</b> · {f.deals.toLocaleString()} real sales, their prices split into what each condition adds.</p>
+        <p><b>③</b> <Live f={f}>Living value</Live> = this 동&rsquo;s land as it is, with jobs, subway and schools only as plain as Seoul&rsquo;s ordinary 동.</p>
+        <p><b>④</b> <Buy f={f}>Buying value</Buy> = sale price − living value.</p>
+      </>
+    ),
+    note: (f) => (
+      <>
+        <p><b>Feng shui as numbers.</b> Computed for every cell of Seoul&rsquo;s elevation (100 m grid).</p>
+        <ul>
+          <li>Ganryong (ridge): a mountain ridge rising behind, unbroken, up to 3 km.</li>
+          <li>Jangpung (shelter): looking in 16 directions, high behind and on both sides, open in front.</li>
+          <li>Deuksu (water): water in front; best at about 300 m.</li>
+          <li>Jeonghyeol (site): gentle (3–12°), dry, slightly raised ground.</li>
+          <li>Jwahyang (facing): facing south.</li>
+        </ul>
+        <p><b>Hedonic price model.</b> An economics method that reads a home&rsquo;s price as the sum of what its conditions are worth.</p>
+        <ul>
+          <li>log(price per ㎡) = base + Σ weight × condition</li>
+          <li>Living conditions: the five feng shui criteria + Han River · south + daily life. Buying: jobs + subway + schools.</li>
+          <li>Size, floor and building age are held at Seoul&rsquo;s average, so like is compared with like.</li>
+          <li>Data: Ministry of Land apartment sales, the last two months or so, {f.deals.toLocaleString()} sales. The model explains {f.r2}% of the price differences.</li>
+          <li>One standard deviation better: {f.strongest}</li>
+        </ul>
+        <p><b>Living value</b> = the model&rsquo;s price with this 동&rsquo;s land (living conditions) kept, and its buying conditions lowered to an ordinary 동 (lowest 10%). <b>Buying value</b> = sale price − living value.</p>
+        <p className={styles.example}>{f.name}: living {f.live} + buying {f.buy} = {f.actual}. All the parts of the tower add up to the sale price.</p>
+      </>
+    ),
+  },
+  twin: {
+    title: "The twin 동",
+    card: (f) => f.twin ? (
+      <>
+        <p>With {f.name}&rsquo;s <Live f={f}>living value of {f.live}</Live>, you could really buy in</p>
+        <p className={styles.big}>→ {f.twin.name} <span className={styles.dim}>sale price {f.twin.actual}</span></p>
+        <p>By the land alone, the two are worth the same. The rest, a <Buy f={f}>buying value of {f.buy}</Buy>, is paid for reasons other than the land.</p>
+      </>
+    ) : <p>Pick a 동, and the place its living value could buy appears.</p>,
+    note: (f) => (
+      <>
+        <ul>
+          <li>Twin = the 동 whose real sale price is closest to this 동&rsquo;s living value.</li>
+          <li>Chosen among 동 whose buying share is at or below Seoul&rsquo;s middle, so it is not a place that is itself mostly buying value.</li>
+          <li>Meaning: pay only the &lsquo;living&rsquo; part of this 동&rsquo;s price, and you live in its twin.</li>
+          <li>On the screen it stands left of the tower, small, on the same scale: a home worth only this 동&rsquo;s living value.</li>
+        </ul>
+        {f.twin && (
+          <p className={styles.example}>{f.name} {f.actual} (living {f.live}) ↔ {f.twin.name} {f.twin.actual} (buying share {f.twin.share}%)</p>
+        )}
+      </>
+    ),
+  },
+  other: {
+    title: "The unexplained share",
+    card: (f) => (
+      <>
+        <p>What is left after everything the model knows.</p>
+        <p>Feng shui, the Han River and the south, daily life, jobs, subway, schools, size, floor and age: all taken out, and this remains.</p>
+        <p className={styles.example}>{f.name}: <Buy f={f}>{f.other}</Buy> ({f.otherShare}% of the sale price)</p>
+        <p>The land is already in the living value, so this share goes to the <Buy f={f}>buying value</Buy>.</p>
+      </>
+    ),
+    note: (f) => (
+      <>
+        <ul>
+          <li>Definition: sale price − what the model computes from the conditions. The top part of the tower.</li>
+          <li>Above 0: sold for more than its conditions; below 0: for less.</li>
+          <li>Why buying value: how good the land is to live on is all in the model as living conditions. So what is left is taken as reasons from outside the land.</li>
+          <li>Expectations of rising prices, apartment brands, redevelopment, scarcity may be in it. They are not measured one by one.</li>
+          <li>The model explains {f.r2}% of the differences between sale prices. What it cannot, gathered per 동, is this share.</li>
+        </ul>
+        <p className={styles.example}>{f.name}: unexplained {f.other}, {f.otherShare}% of the sale price.</p>
+      </>
+    ),
+  },
+  blank: {
+    title: "Places you cannot pick",
+    card: (f) => (
+      <>
+        <p>Where there are no pillars, and what is dark on the iPad, cannot be picked.</p>
+        <p>동 with fewer than 3 apartment sales in the last two months: {f.dongs - f.priced} of Seoul&rsquo;s {f.dongs} 동.</p>
+        <p>No price is made up: only places that really sold are shown.</p>
+      </>
+    ),
+    note: (f) => (
+      <ul>
+        <li>동 with fewer than 3 sales in about two months are left out of the model. Only {f.priced} of Seoul&rsquo;s {f.dongs} 동 have a price.</li>
+        <li>Places with hardly any apartments (mountains and parks, houses, business districts), or with few sales in those two months.</li>
+        <li>The Han and the streams are water: no pillars.</li>
+        <li>Sales are fetched again every minute. As new ones come in, more 동 can be picked.</li>
+        <li>The empty land says something too: a map of prices keeps only what is bought and sold.</li>
+      </ul>
+    ),
+  },
+};
+
+const textOf = (id: HelpId, lang: Lang): Text => (lang === "en" ? EN[id] : HELP.find((h) => h.id === id)!);
+
 export const helpNumber = (id: HelpId) => HELP.findIndex((h) => h.id === id) + 1;
 
 // The round on/off button: a red "?" when on; off, a dark grey "?" crossed by "/"
@@ -206,27 +359,27 @@ export function HelpToggle({ on, onToggle, className }: { on: boolean; onToggle:
 }
 
 // One small circle beside an element: its number on the iPad, "?" on the screen
-export function HelpDot({ id, open, onOpen, shape, style }: {
-  id: HelpId; open: boolean; onOpen: (id: HelpId) => void; shape: "number" | "question"; style?: CSSProperties;
+export function HelpDot({ id, open, onOpen, shape, style, lang = "ko" }: {
+  id: HelpId; open: boolean; onOpen: (id: HelpId) => void; shape: "number" | "question"; style?: CSSProperties; lang?: Lang;
 }) {
   return (
     <button className={`${styles.dot} ${open ? styles.open : ""}`} style={style}
       onClick={(e) => { e.stopPropagation(); onOpen(id); }} onPointerDown={(e) => e.stopPropagation()}
-      aria-label={HELP.find((h) => h.id === id)?.title}>
+      aria-label={textOf(id, lang).title}>
       {shape === "number" ? helpNumber(id) : "?"}
     </button>
   );
 }
 
 // The iPad: the presenter's note for the open item, floating over the map on the left
-export function HelpNote({ id, facts, onClose }: { id: HelpId; facts: Facts; onClose: () => void }) {
-  const item = HELP.find((h) => h.id === id)!;
+export function HelpNote({ id, facts, onClose, lang = "ko" }: { id: HelpId; facts: Facts; onClose: () => void; lang?: Lang }) {
+  const item = textOf(id, lang);
   return (
     <aside className={styles.note}>
       <header>
         <span className={styles.no}>{helpNumber(id)}</span>
         <h2>{item.title}</h2>
-        <button onClick={onClose} aria-label="닫기">×</button>
+        <button onClick={onClose} aria-label={lang === "en" ? "Close" : "닫기"}>×</button>
       </header>
       {item.note(facts)}
     </aside>
@@ -234,8 +387,8 @@ export function HelpNote({ id, facts, onClose }: { id: HelpId; facts: Facts; onC
 }
 
 // The screen: the short card for the open item, on the left, clear of the map in the middle
-export function HelpCard({ id, facts }: { id: HelpId; facts: Facts }) {
-  const item = HELP.find((h) => h.id === id)!;
+export function HelpCard({ id, facts, lang = "ko" }: { id: HelpId; facts: Facts; lang?: Lang }) {
+  const item = textOf(id, lang);
   return (
     <aside className={styles.card} key={id}>
       <h2><span className={styles.no}>?</span>{item.title}</h2>

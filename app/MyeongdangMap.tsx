@@ -22,6 +22,7 @@ import { COLOR_STOPS, COMPARE_KEY, paint, paintCompare, Scene, type Show, type S
 import { cellToLatLon, latLonToCell, loadTerrain, type Terrain } from "./terrain";
 import { HelpCard, HelpDot, HelpNote, HelpToggle, type Facts, type HelpId } from "./Help";
 import helpStyles from "./help.module.css";
+import { krw, tr, type Lang } from "./lang";
 import styles from "./page.module.css";
 
 // 명당 지도: Seoul scored twice — by the five 풍수 criteria (terrain) and by five modern, capital
@@ -112,6 +113,7 @@ function spearman(a: number[], b: number[]) {
 // The cities, in the order of the city switcher (Seoul in the middle), and each one's colours (palettes.ts)
 // [city, name, a line about it]
 const CITY_NAMES: ["seoul" | CityKey, string, string][] = [["nyc", "뉴욕", "NEW YORK · 미국"], ["seoul", "서울", "SEOUL · 한국"], ["london", "런던", "LONDON · 영국"]];
+const CITY_NAMES_EN: ["seoul" | CityKey, string, string][] = [["nyc", "New York", "NEW YORK · USA"], ["seoul", "Seoul", "SEOUL · KOREA"], ["london", "London", "LONDON · UK"]];
 const CITY_PALETTE: Record<"seoul" | CityKey, number> = { seoul: 1, nyc: 5, london: 6 };
 
 const money = (manwon: number) => (manwon >= 10000 ? `${(manwon / 10000).toFixed(1)}억` : `${manwon.toLocaleString()}만`);
@@ -217,6 +219,10 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   // Presentation mode (Help.tsx): on/off, and which item is open. The iPad drives it; the screen follows.
   const [help, setHelp] = useShared(sync, "help", false);
   const [helpOpen, setHelpOpen] = useShared<HelpId | null>(sync, "helpOpen", null);
+  // Korean or English on the screen and the iPad's touch view (lang.ts): the round "EN/한" button
+  const [lang, setLang] = useShared<Lang>(sync, "lang", "ko");
+  const en = lang === "en";
+  const money = en ? (perM2: number) => krw(eok84(perM2)) : eokText;
   const chooseCity = (c: "seoul" | CityKey) => { setCity(c); setCityPick(null); setRoute(null); };
   const pickOne = (k: number | null) => { setRoute(null); setGapPick(k); };
   const [touch, setTouch] = useState(true); // the iPad: the map to touch (true) or the panels and tweaks (false)
@@ -227,7 +233,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
       ))}
     </>
   );
-  const cityPicker = <CityPicker cities={CITY_NAMES} value={city} onChange={chooseCity} />;
+  const cityPicker = <CityPicker cities={en ? CITY_NAMES_EN : CITY_NAMES} value={city} onChange={chooseCity} />;
   const panRemote = (dx: number, dy: number) => sync.send("pan", [dx, dy]);
 
   // ---- Sound effects (sound.ts): on the screen and the laptop, never the iPad ----
@@ -542,12 +548,12 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
     const avg = (f: (x: (typeof all)[number]) => number) => all.reduce((t, x) => t + f(x), 0) / (all.length || 1);
     const v = (f: (x: (typeof all)[number]) => number) => (d ? f(d) : avg(f));
     const actual = v((x) => x.actual), live = v((x) => x.live), other = v((x) => x.other);
-    const signed = (x: number) => (x >= 0 ? `+${eokText(x)}` : `−${eokText(-x)}`);
+    const signed = (x: number) => (x >= 0 ? `+${money(x)}` : `−${money(-x)}`);
     return {
-      name: d ? dongName(d.dong) : "서울 평균",
-      actual: eokText(actual), live: eokText(live), buy: eokText(actual - live), other: signed(other),
+      name: d ? dongName(d.dong) : en ? "Seoul average" : "서울 평균",
+      actual: money(actual), live: money(live), buy: money(actual - live), other: signed(other),
       buyShare: Math.round(((actual - live) / actual) * 100), otherShare: Math.round((other / actual) * 100),
-      twin: d && gapTwin ? { name: dongName(gapTwin.dong), actual: eokText(gapTwin.actual), share: Math.round((gapTwin.buy / gapTwin.actual) * 100) } : null,
+      twin: d && gapTwin ? { name: dongName(gapTwin.dong), actual: money(gapTwin.actual), share: Math.round((gapTwin.buy / gapTwin.actual) * 100) } : null,
       deals: model.deals, r2: Math.round(model.r2 * 100), dongs: dongs.length, priced: all.length,
       strongest: model.coefficients.filter((c) => c.side !== "집").sort((a, b) => Math.abs(b.percent) - Math.abs(a.percent)).slice(0, 5)
         .map((c) => `${c.label} ${c.percent >= 0 ? "+" : "−"}${Math.abs(Math.round(c.percent))}%`).join(", "),
@@ -556,7 +562,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   })() : null;
   const helpHere = help && city === "seoul" && !!facts; // New York and London have no presentation mode
   const dot = (id: HelpId, style?: React.CSSProperties) => helpHere && (
-    <HelpDot id={id} open={helpOpen === id} onOpen={openHelp} shape={role === "ipad" ? "number" : "question"} style={style} />
+    <HelpDot id={id} open={helpOpen === id} onOpen={openHelp} shape={role === "ipad" ? "number" : "question"} style={style} lang={lang} />
   );
 
 
@@ -578,7 +584,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
 
   // Until the browser lets sound out (one click on the screen)
   const soundButton = role !== "ipad" && !soundReady && (
-    <button className={styles.soundButton} onClick={() => sound.unlock()?.then(() => setSoundReady(true))}>🔊 소리 켜기</button>
+    <button className={styles.soundButton} onClick={() => sound.unlock()?.then(() => setSoundReady(true))}>🔊 {en ? "Sound on" : "소리 켜기"}</button>
   );
 
   const handsDock = (
@@ -630,6 +636,9 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
         </button>
         <button className={`${styles.roundButton} ${handsOn ? styles.active : ""}`} onClick={() => setHandsOn(!handsOn)} aria-label={handsOn ? "손 인식 끄기" : "손 인식 켜기"}>✋</button>
         {city === "seoul" && <HelpToggle on={help} onToggle={toggleHelp} className={styles.roundButton} />}
+        <button className={`${styles.roundButton} ${styles.langButton}`} onClick={() => setLang(en ? "ko" : "en")} aria-label={en ? "한국어로" : "In English"}>
+          <span><b className={en ? styles.on : ""}>EN</b>/<b className={en ? "" : styles.on}>한</b></span>
+        </button>
       </div>
     </div>
   );
@@ -640,7 +649,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
         <CityMap city={city} role={role} spread={spread} onSpread={setSpread} pick={cityPick} onPick={setCityPick}
           onCity={chooseCity} control={gapControl} columns={COLUMNS} buyLook={BUY_LOOK}
           palette={palette} route={route} onRoute={setRoute} touch={touch} onTouch={setTouch} onOrbit={remoteActions.orbit} onZoom={remoteActions.zoom} onPan={panRemote}
-          cityButtons={cityButtons} cityPicker={cityPicker}
+          cityButtons={cityButtons} cityPicker={cityPicker} lang={lang}
           link={role === "solo" ? undefined : { text: `${role === "screen" ? "스크린" : "아이패드"} · ${sync.status}`, connected: sync.connected }} />
         {role !== "screen" && handsDock}
         {soundButton}
@@ -655,19 +664,19 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   if (role === "ipad" && touch && tab === "gap") {
     return (
       <>
-        <TouchPanel title="명당 · 서울" top={cityPicker} areas={dongs} model={model} palette={palette}
+        <TouchPanel title={en ? "Myeong-dang · Seoul" : "명당 · 서울"} top={cityPicker} lang={lang} areas={dongs} model={model} palette={palette}
           picked={gapPick} route={route} spread={spread} onPick={setGapPick} onRoute={setRoute}
-          onOrbit={remoteActions.orbit} onZoom={remoteActions.zoom} onPan={panRemote} areaName={dongName} label={(k) => dongs[k]?.name ?? ""} money={eokText} link={link}
+          onOrbit={remoteActions.orbit} onZoom={remoteActions.zoom} onPan={panRemote} areaName={dongName} label={(k) => dongs[k]?.name ?? ""} money={money} link={link}
           water={terrain && fs ? { mask: fs.isWater, cols: terrain.cols, rows: terrain.rows, bounds: terrain.bounds } : null}
           marks={helpHere ? {
             actual: dot("words"), spread: dot("object"), live: dot("method"), other: dot("other"), hint: dot("blank"),
             twin: (
               <p className={styles.small}>
-                {dot("twin")}쌍둥이 동{facts?.twin ? ` · ${facts.twin.name} ${facts.twin.actual}` : " · 동을 고르면 보여요"}
+                {dot("twin")}{en ? "Twin 동" : "쌍둥이 동"}{facts?.twin ? ` · ${facts.twin.name} ${facts.twin.actual}` : en ? " · pick a 동 to see it" : " · 동을 고르면 보여요"}
               </p>
             ),
           } : undefined} />
-        {helpHere && helpOpen && facts && <HelpNote id={helpOpen} facts={facts} onClose={() => setHelpOpen(null)} />}
+        {helpHere && helpOpen && facts && <HelpNote id={helpOpen} facts={facts} onClose={() => setHelpOpen(null)} lang={lang} />}
         {handsDock}
       </>
     );
@@ -689,7 +698,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
           <color attach="background" args={["#0b0d10"]} />
           {tab === "gap" ? (
             cellDong && fsTotal && model && (
-              <Blocks terrain={terrain} isWater={fs.isWater} cellArea={cellDong} areas={dongs} model={model} money={eokText}
+              <Blocks terrain={terrain} isWater={fs.isWater} cellArea={cellDong} areas={dongs} model={model} money={money} lang={lang} twin={gapTwin?.dong ?? null}
                 spread={spread} onSpread={wheelSpread} palette={palette} picked={gapPick} onPick={pickOne} control={gapControl}
                 groundMap={show.satellite ? satelliteMap : null} areaName={(k) => dongs[k].name} columns={COLUMNS} buyLook={BUY_LOOK} cells={cells} route={route} />
             )
@@ -726,21 +735,22 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
           <div style={{ ...(role === "screen" || framePreview ? SCREEN_FRAME : { position: "absolute", inset: 0 }), pointerEvents: "none" }}>
             {route && (
               <div className={styles.sectionScreen}>
-                <Section route={route} model={m} money={eokText} areaName={(k) => dongs[k].name} palette={palette} big />
+                <Section route={route} model={m} money={money} areaName={(k) => dongs[k].name} palette={palette} big lang={lang} />
               </div>
             )}
-            <p className={`${styles.formula} ${helpHere && helpOpen === "words" ? helpStyles.focus : ""}`}>
-              <span>{along ? `그은 선 · 동 ${along.count}곳 평균` : gapMine ? dongName(gapMine.dong) : "서울 평균"} · 84㎡</span>
-              실거래가 <b>{eokText(actual * s)}</b> − <span style={{ color: palette.live }}>살기 값 <b>{eokText(live * s)}</b>{dot("twin")}</span>
-              {" = "}<span style={{ color: palette.buy }}>사기 값 <b>{eokText(buy * s)}</b> ({Math.round((buy / actual) * 100 * s)}%)</span>
+            <p className={`${styles.formula} ${helpHere && helpOpen === "words" ? helpStyles.focus : ""}`}
+              style={en && role === "screen" ? { fontSize: "clamp(16px, 1.7vw, 34px)" } : undefined /* English runs longer */}>
+              <span>{along ? (en ? `Drawn line · ${along.count} 동 average` : `그은 선 · 동 ${along.count}곳 평균`) : gapMine ? dongName(gapMine.dong) : en ? "Seoul average" : "서울 평균"} · 84㎡</span>
+              {tr(lang, "실거래가")} <b>{money(actual * s)}</b> − <span style={{ color: palette.live }}>{tr(lang, "살기 값")} <b>{money(live * s)}</b>{dot("twin")}</span>
+              {" = "}<span style={{ color: palette.buy }}>{tr(lang, "사기 값")} <b>{money(buy * s)}</b> ({Math.round((buy / actual) * 100 * s)}%)</span>
               {dot("words")}
             </p>
-            {/* Where the 3D things are: the city, a tower's 살기 parts (left of the middle), its top (the unexplained part) */}
+            {/* Where the 3D things are: the city, a tower's 살기 parts (right of the middle, past their tags), its top (the unexplained part) */}
             {dot("object", { position: "absolute", left: "30%", top: "72%" })}
-            {dot("method", { position: "absolute", left: "44%", top: "64%" })}
-            {dot("other", { position: "absolute", left: "55%", top: "22%" })}
+            {dot("method", { position: "absolute", left: "62%", top: "68%" })}
+            {dot("other", { position: "absolute", left: "63%", top: "23%" })}
             {dot("blank", { position: "absolute", left: "76%", top: "82%" })}
-            {helpHere && helpOpen && facts && <HelpCard id={helpOpen} facts={facts} />}
+            {helpHere && helpOpen && facts && <HelpCard id={helpOpen} facts={facts} lang={lang} />}
           </div>
         );
       })(model)}
@@ -1053,9 +1063,9 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
       <div className={styles.legend}>
         {tab === "gap" ? (
           <>
-            <em><b className={styles.water} style={{ background: palette.live }} /> 살기 값</em>
-            <em><b className={styles.water} style={{ background: palette.buy }} /> 사기 값</em>
-            <em><b className={styles.water} style={{ background: palette.mark }} /> 고른 동 · 쌍둥이</em>
+            <em><b className={styles.water} style={{ background: palette.live }} /> {tr(lang, "살기 값")}</em>
+            <em><b className={styles.water} style={{ background: palette.buy }} /> {tr(lang, "사기 값")}</em>
+            <em><b className={styles.water} style={{ background: palette.mark }} /> {tr(lang, "고른 동 · 쌍둥이")}</em>
           </>
         ) : tab === "compare" && !exploded ? (
           COMPARE_KEY.map((k) => <em key={k.label}><b className={styles.water} style={{ background: k.color }} /> {k.label}</em>)

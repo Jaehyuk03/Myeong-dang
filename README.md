@@ -58,6 +58,13 @@ Open http://localhost:3000 (the laptop alone: map and panels together). The firs
 - 문장은 `HELP` 목록에서 고쳐요. `card`는 스크린 카드, `note`는 아이패드 노트예요.
 - ? 버튼을 끄면 원과 카드만 사라지고 화면은 그대로 이어져요.
 
+### 언어 (`app/lang.ts`)
+- 아이패드 오른쪽 아래 **EN/한** 버튼으로 스크린과 아이패드 터치 화면을 한국어 ↔ 영어로 바꿔요. 두 기기가 같이 바뀌어요.
+- 영어에서는 서울 값이 ₩로 나와요(예: ₩2.79B). 동 이름은 한글 그대로예요. 노트북 패널은 한국어만 있어요.
+
+### 쌍둥이 동
+- 동 하나를 고르고 탑이 서면, 탑 왼쪽에 쌍둥이 동(그 동의 살기 값으로 살 수 있는 동)이 작은 탑으로 같은 축척에 서요.
+
 ## How it works
 - `app/fengshui.ts`: 간룡 · 장풍 · 득수 · 정혈 · 좌향 from elevation (`app/terrain.ts`, AWS Terrarium tiles).
 - `app/api/myeongdang/route.ts` calls the APIs live: subway stations and apartment sales (서울 열린데이터광장 `subwayStationMaster`, `tbLnOpendataRtmsV`), academies, hospitals, clinics, marts (소상공인 상가(상권)정보). Places are kept in server memory for an hour; sales are fetched fresh every call.

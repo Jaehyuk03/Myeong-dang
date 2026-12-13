@@ -5,6 +5,7 @@ import { Breakdown } from "./Layers";
 import type { District } from "./modern";
 import type { Palette } from "./palettes";
 import type { PriceModel } from "./price";
+import { tr, type Lang } from "./lang";
 import styles from "./page.module.css";
 
 // The iPad as a map you touch (instead of reading panels): the city's areas, coloured by their 사기 share,
@@ -321,9 +322,10 @@ export function routeSummary(route: Route, model: PriceModel) {
 
 // The cross-section: along the path from left to right, each area as wide as the path runs in it,
 // 살기 below and 사기 above, as tall as the money. Like a terrain profile, but of the price.
-export function Section({ route, model, money, areaName, palette, big = false }: {
-  route: Route; model: PriceModel; money: (x: number) => string; areaName: (k: number) => string; palette: Palette; big?: boolean;
+export function Section({ route, model, money, areaName, palette, big = false, lang = "ko" }: {
+  route: Route; model: PriceModel; money: (x: number) => string; areaName: (k: number) => string; palette: Palette; big?: boolean; lang?: Lang;
 }) {
+  const en = lang === "en";
   const byArea = new Map(model.dongs.map((d) => [d.dong, d]));
   const total = route.runs.reduce((t, r) => t + r.km, 0) || 1;
   const top = Math.max(1, ...route.runs.map((r) => byArea.get(r.dong)?.actual ?? 0));
@@ -333,12 +335,12 @@ export function Section({ route, model, money, areaName, palette, big = false }:
   return (
     <div className={styles.section}>
       <p>
-        <b>{sum.count}개 {sum.count ? "동네" : ""}</b> · {sum.km.toFixed(1)} km · 평균 실거래가 <b>{money(sum.actual)}</b> ={" "}
-        <span style={{ color: palette.live }}>살기 {money(sum.live)}</span> + <span style={{ color: palette.buy }}>사기 {money(sum.buy)} ({Math.round((sum.buy / sum.actual) * 100)}%)</span>
+        <b>{en ? `${sum.count} places` : `${sum.count}개 ${sum.count ? "동네" : ""}`}</b> · {sum.km.toFixed(1)} km · {en ? "average sale price" : "평균 실거래가"} <b>{money(sum.actual)}</b> ={" "}
+        <span style={{ color: palette.live }}>{tr(lang, "살기")} {money(sum.live)}</span> + <span style={{ color: palette.buy }}>{tr(lang, "사기")} {money(sum.buy)} ({Math.round((sum.buy / sum.actual) * 100)}%)</span>
       </p>
       {sum.jump && (
         <p>
-          사기 값이 가장 크게 바뀌는 곳: {areaName(sum.jump.from)} → {areaName(sum.jump.to)}{" "}
+          {en ? "Biggest change in buying value" : "사기 값이 가장 크게 바뀌는 곳"}: {areaName(sum.jump.from)} → {areaName(sum.jump.to)}{" "}
           <b style={{ color: palette.buy }}>{sum.jump.by >= 0 ? "+" : "−"}{money(Math.abs(sum.jump.by))}</b>
         </p>
       )}
@@ -369,7 +371,7 @@ export function Section({ route, model, money, areaName, palette, big = false }:
 }
 
 // The whole iPad in touch mode: the map fills it; what was picked floats over it on the right, see-through.
-export function TouchPanel({ title, top, areas, model, palette, picked, route, spread, onPick, onRoute, onOrbit, onZoom, onPan, areaName, label, money, link, water, marks }: {
+export function TouchPanel({ title, top, areas, model, palette, picked, route, spread, onPick, onRoute, onOrbit, onZoom, onPan, areaName, label, money, link, water, marks, lang = "ko" }: {
   title: string;
   top: React.ReactNode; // the city switcher
   areas: District[];
@@ -390,7 +392,9 @@ export function TouchPanel({ title, top, areas, model, palette, picked, route, s
   water?: Water | null;
   // Presentation mode (Help.tsx): the numbered circles, and the twin line under the bars
   marks?: Partial<Record<"actual" | "live" | "other" | "spread" | "hint" | "twin", React.ReactNode>>;
+  lang?: Lang;
 }) {
+  const en = lang === "en";
   const short = label ?? areaName;
   const mine = model?.dongs.find((d) => d.dong === picked) ?? null;
   return (
@@ -399,34 +403,38 @@ export function TouchPanel({ title, top, areas, model, palette, picked, route, s
         <TouchMap areas={areas} model={model} palette={palette} picked={picked} route={route} room={0.36}
           onPick={(k) => { onRoute(null); onPick(k); }} onRoute={(r) => { onPick(null); onRoute(r); }}
           onOrbit={onOrbit} onZoom={onZoom} onPan={onPan} areaName={short} water={water} />
-      ) : <p className={styles.touchLoading}>지도 불러오는 중…</p>}
+      ) : <p className={styles.touchLoading}>{tr(lang, "지도 불러오는 중…")}</p>}
       <div className={styles.touchTop}>{top}</div>
       <div className={styles.touchFoot}>
         <p className={styles.touchHint}>
-          {marks?.hint}<b>톡</b> 동네 하나 · <b>쓱 긋기</b> 지나간 동네 모두 · <b>두 손가락</b> 돌리기 · 기울이기 · 오므려 크기 · <b>세 손가락</b> 옮기기
+          {marks?.hint}{en ? (
+            <><b>Tap</b> one place · <b>Draw</b> every place on the line · <b>Two fingers</b> turn · tilt · pinch to size · <b>Three fingers</b> move</>
+          ) : (
+            <><b>톡</b> 동네 하나 · <b>쓱 긋기</b> 지나간 동네 모두 · <b>두 손가락</b> 돌리기 · 기울이기 · 오므려 크기 · <b>세 손가락</b> 옮기기</>
+          )}
         </p>
         <div className={styles.touchSpread}>
-          {marks?.spread}기둥: 카메라 앞에서 두 손을 벌려요 <span><i style={{ width: `${spread * 100}%`, background: palette.buy }} /></span>
+          {marks?.spread}{en ? "Pillars: open both hands in front of the camera" : "기둥: 카메라 앞에서 두 손을 벌려요"} <span><i style={{ width: `${spread * 100}%`, background: palette.buy }} /></span>
         </div>
         {link}
       </div>
       <aside className={styles.touchSide}>
         <h1>{title}{route && marks?.actual}</h1>
         {!model ? (
-          <p className={styles.small}>실거래 모델을 기다리는 중…</p>
+          <p className={styles.small}>{tr(lang, "실거래 모델을 기다리는 중…")}</p>
         ) : route ? (
           <>
-            <Section route={route} model={model} money={money} areaName={short} palette={palette} />
-            <button className={styles.explode} onClick={() => onRoute(null)}>선 지우기</button>
+            <Section route={route} model={model} money={money} areaName={short} palette={palette} lang={lang} />
+            <button className={styles.explode} onClick={() => onRoute(null)}>{tr(lang, "선 지우기")}</button>
           </>
         ) : (
           <>
-            <h2>{mine ? areaName(mine.dong) : "평균"}</h2>
+            <h2>{mine ? areaName(mine.dong) : tr(lang, "평균")}</h2>
             <Breakdown model={model} area={picked} money={money} palette={palette} className={styles.partBars}
-              marks={marks && { actual: marks.actual, live: marks.live, other: marks.other }} />
+              marks={marks && { actual: marks.actual, live: marks.live, other: marks.other }} lang={lang} />
             {marks?.twin}
-            {mine && <button className={styles.explode} onClick={() => onPick(null)}>선택 지우기</button>}
-            {!mine && <p className={styles.small}>지도에서 동네를 톡 누르거나, 손가락으로 쓱 그어 보세요. 진할수록 값에서 사기 몫이 커요.</p>}
+            {mine && <button className={styles.explode} onClick={() => onPick(null)}>{tr(lang, "선택 지우기")}</button>}
+            {!mine && <p className={styles.small}>{en ? "Tap a place on the map, or draw a line with your finger. The darker the gold, the bigger the buying share of the price." : "지도에서 동네를 톡 누르거나, 손가락으로 쓱 그어 보세요. 진할수록 값에서 사기 몫이 커요."}</p>}
           </>
         )}
       </aside>

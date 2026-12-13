@@ -8,6 +8,7 @@ import type { GapControl } from "./Gap";
 import type { District } from "./modern";
 import type { Palette } from "./palettes";
 import type { PriceModel } from "./price";
+import { tr, type Lang } from "./lang";
 import { Label } from "./Scene";
 import type { Terrain } from "./terrain";
 
@@ -401,9 +402,10 @@ export function groundGeometry(terrain: Terrain, cellArea: Int16Array, isWater: 
 
 // The same breakdown as a list with bars, for the panel: 실거래가 = 기본 + 살기 parts + 사기 parts + 기타.
 // Every bar is on one scale (the whole price = full width), so the parts compare with each other and with the total.
-export function Breakdown({ model, area, money, palette, className, marks }: {
+export function Breakdown({ model, area, money, palette, className, marks, lang = "ko" }: {
   model: PriceModel; area: number | null; money: (x: number) => string; palette: Palette; className?: string;
   marks?: Partial<Record<"actual" | "live" | "buy" | "other", React.ReactNode>>; // presentation mode: a numbered circle after the name
+  lang?: Lang;
 }) {
   const d = model.dongs.find((x) => x.dong === area);
   const all = model.dongs;
@@ -412,10 +414,10 @@ export function Breakdown({ model, area, money, palette, className, marks }: {
   const total = v((x) => x.actual);
   const sign = (x: number) => (x >= 0 ? `+${money(x)}` : `−${money(-x)}`);
   const row = (key: string, label: string, value: number, color: string, text: string, part = false) => (
-    <li key={key} style={{ color, opacity: part ? 0.85 : 1, gridTemplateColumns: marks ? "9em 1fr 4.2em" : undefined }}>
-      <span style={{ whiteSpace: "nowrap" }}>{part ? "　" : ""}{marks?.[key as keyof typeof marks]}{label}</span>
+    <li key={key} style={{ color, opacity: part ? 0.85 : 1, gridTemplateColumns: marks || lang === "en" ? `${marks ? 9 : 7.5}em 1fr ${lang === "en" ? 5.6 : 4.2}em` : undefined }}>
+      <span style={{ whiteSpace: "nowrap" }}>{part ? "　" : ""}{marks?.[key as keyof typeof marks]}{tr(lang, label)}</span>
       <i><i style={{ width: `${Math.min(100, (Math.abs(value) / total) * 100)}%`, background: value < 0 ? "transparent" : color, outline: value < 0 ? `1px solid ${color}` : "none" }} /></i>
-      <b>{text}</b>
+      <b style={{ whiteSpace: "nowrap" }}>{text}</b>
     </li>
   );
   return (

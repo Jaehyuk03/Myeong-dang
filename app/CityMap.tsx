@@ -14,6 +14,7 @@ import { PALETTES, type Palette } from "./palettes";
 import type { Role } from "./sync";
 import { cellValues, priceModel, type Feature } from "./price";
 import { latLonToCell, loadTerrain, type Terrain } from "./terrain";
+import { tr, type Lang } from "./lang";
 import styles from "./page.module.css";
 
 // 명당 for New York and London, at a moderate level: the 살기 · 사기 view only, mouse instead of hands.
@@ -91,7 +92,7 @@ export const SCREEN_FRAME: React.CSSProperties = {
   width: "min(100vw, calc(100vh * 1920 / 602))", height: "auto", aspectRatio: "1920 / 602",
 };
 
-export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, onSpread, pick: sharedPick, onPick, onCity, control, link, columns, buyLook, palette = PALETTES[1], route = null, onRoute, touch = false, onTouch, onOrbit, onZoom, onPan, cityButtons, cityPicker }: {
+export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, onSpread, pick: sharedPick, onPick, onCity, control, link, columns, buyLook, palette = PALETTES[1], route = null, onRoute, touch = false, onTouch, onOrbit, onZoom, onPan, cityButtons, cityPicker, lang = "ko" }: {
   city: CityKey;
   role?: Role;
   spread?: number;
@@ -113,8 +114,10 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
   onPan?: (dx: number, dy: number) => void;
   cityButtons?: React.ReactNode;
   cityPicker?: React.ReactNode; // the iPad's city switcher (CityPicker.tsx)
+  lang?: Lang; // Korean or English, on the screen and the touch view (lang.ts)
 }) {
   const city = CITIES[cityKey];
+  const en = lang === "en", cityName = tr(lang, city.name);
   const router = useRouter();
   const [terrain, setTerrain] = useState<Terrain | null>(null);
   const [fs, setFs] = useState<Scores | null>(null);
@@ -237,7 +240,7 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
   const pickOne = (k: number | null) => { onRoute?.(null); setPick(k); };
   if (role === "ipad" && touch) {
     return (
-      <TouchPanel title={`명당 · ${city.name}`} top={cityPicker} areas={areas} model={model} palette={palette}
+      <TouchPanel title={`${en ? "Myeong-dang" : "명당"} · ${cityName}`} top={cityPicker} lang={lang} areas={areas} model={model} palette={palette}
         picked={pick} route={route} spread={spread} onPick={setPick} onRoute={(r) => onRoute?.(r)}
         onOrbit={(turn, tilt) => onOrbit?.(turn, tilt)} onZoom={(k) => onZoom?.(k)} onPan={(dx, dy) => onPan?.(dx, dy)} areaName={(k) => areaName[k] ?? ""} money={city.money}
         water={terrain && fs ? { mask: fs.isWater, cols: terrain.cols, rows: terrain.rows, bounds: terrain.bounds } : null}
@@ -256,7 +259,7 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
           {model && (
             <Blocks terrain={terrain} isWater={fs.isWater} cellArea={cellArea} areas={areas} model={model} money={city.money}
               spread={spread} onSpread={wheelSpread} palette={palette} picked={pick} onPick={pickOne} control={control}
-              areaName={(k) => areaName[k]} columns={columns} buyLook={buyLook} cells={cells} waterBelow={city.waterBelow} rivers={rivers} route={route} />
+              areaName={(k) => areaName[k]} columns={columns} buyLook={buyLook} cells={cells} waterBelow={city.waterBelow} rivers={rivers} route={route} lang={lang} />
           )}
         </Canvas>
       ) : (
@@ -274,13 +277,13 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
           <div style={{ ...(role === "screen" ? SCREEN_FRAME : { position: "absolute", inset: 0 }), pointerEvents: "none" }}>
             {route && (
               <div className={styles.sectionScreen}>
-                <Section route={route} model={m} money={city.money} areaName={(k) => areaName[k] ?? ""} palette={palette} big />
+                <Section route={route} model={m} money={city.money} areaName={(k) => areaName[k] ?? ""} palette={palette} big lang={lang} />
               </div>
             )}
             <p className={styles.formula}>
-              <span>{along ? `그은 선 · ${along.count}곳 평균` : mine ? areaName[mine.dong] : `${city.name} 평균`} · 한 채</span>
-              실거래가 <b>{city.money(actual * s)}</b> − <span style={{ color: palette.live }}>살기 값 <b>{city.money(lv * s)}</b></span>
-              {" = "}<span style={{ color: palette.buy }}>사기 값 <b>{city.money(buy * s)}</b> ({Math.round((buy / actual) * 100 * s)}%)</span>
+              <span>{along ? (en ? `Drawn line · ${along.count} places average` : `그은 선 · ${along.count}곳 평균`) : mine ? areaName[mine.dong] : en ? `${cityName} average` : `${city.name} 평균`} · {en ? "one home" : "한 채"}</span>
+              {tr(lang, "실거래가")} <b>{city.money(actual * s)}</b> − <span style={{ color: palette.live }}>{tr(lang, "살기 값")} <b>{city.money(lv * s)}</b></span>
+              {" = "}<span style={{ color: palette.buy }}>{tr(lang, "사기 값")} <b>{city.money(buy * s)}</b> ({Math.round((buy / actual) * 100 * s)}%)</span>
             </p>
           </div>
         );

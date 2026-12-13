@@ -13,6 +13,7 @@ import type { PriceModel } from "./price";
 import type { Terrain } from "./terrain";
 import type { Route } from "./Touch";
 import { sound } from "./sound";
+import { tr, type Lang } from "./lang";
 
 // 블록 (해결안): the price of every 동 as a stacked bar standing on the map.
 //
@@ -37,6 +38,8 @@ const SHOW = 9; // world units for the picked 동's whole price, in its tower
 const SPLIT = 0.4; // world units between two parts of the tower, fully apart
 const FLOAT = 2.5; // world units the tower floats above its 동, fully apart: taken out of the map
 const DIM = 0.1; // how much of the rest of the map still shows while a 동 is taken apart
+const TWIN_X = -12.5; // world units left of the picked tower: the twin, past the 살기 값 and 사기 값 tags
+const TWIN_W = 0.9; // the twin's width: small beside the picked tower (PIECE)
 const LABEL = 0.95; // world units high, one line of a tower label: big, the screen is low-resolution
 const PILLAR = 7; // world units for the highest price, in the pillar styles (lower than the blocks: there are many more)
 
@@ -100,7 +103,7 @@ const LOW = 4.5; // world units for the highest price in the 100 m styles: low, 
 
 const smooth = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 
-export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread, onSpread, palette, picked, onPick, groundMap, areaName, control, columns = "dense", buyLook = "solid", cells, waterBelow, rivers, route }: {
+export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread, onSpread, palette, picked, onPick, groundMap, areaName, control, columns = "dense", buyLook = "solid", cells, waterBelow, rivers, route, twin, lang = "ko" }: {
   terrain: Terrain;
   isWater: Uint8Array;
   cellArea: Int16Array;
@@ -121,6 +124,8 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
   waterBelow?: number; // for the ground's water (see Ground.tsx)
   rivers?: { mask: Uint8Array; cols: number; rows: number } | null; // more water for the ground (see Ground.tsx)
   route?: Route | null; // a line drawn on the iPad: drawn on the ground, its areas lit, the rest faded back
+  twin?: number | null; // the picked 동's twin (price.ts twinOf): a small tower beside its tower, on the same scale
+  lang?: Lang;
 }) {
   const { cols, rows, bounds } = terrain;
   const scale = WIDTH / Math.max(cols, rows);
@@ -610,6 +615,13 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
     return { parts, live, buy: Math.max(middle("buy"), live + 3), top: Math.max(last, at(t.laid[n - 1], n - 1, t.high)) + 1.6 };
   })();
   const [cx, cz] = towers?.list[0].centre ?? [0, 0];
+  // The twin's tower: where it stands (see the JSX), in world units, as the hands open
+  const twinTower = (() => {
+    const d = twin != null && mine && towers ? byArea.get(twin) : undefined;
+    if (!d || !towers) return null;
+    const base = towers.list[0].base + FLOAT * o, live = d.live * towers.unit * o, buy = d.buy * towers.unit * o, gap = buy > 0.01 ? GAP * o : 0;
+    return { dong: d.dong, actual: d.actual, base, live, buy, gap, top: base + live + gap + buy };
+  })();
 
   return (
     <>
@@ -663,18 +675,35 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
       {labelsOn && towerLabels && mine && (
         <Billboard position={[cx, 0, cz]} lockX lockZ>
           {towerLabels.parts.map(({ p, i, y }) => (
-            <Tag key={i} lines={[`${p.label} ${i === 0 ? amount(p.value) : sign(p.value)}`]} position={[PIECE * 0.75, y, 0]} size={LABEL}
+            <Tag key={i} lines={[`${tr(lang, p.label)} ${i === 0 ? amount(p.value) : sign(p.value)}`]} position={[PIECE * 0.75, y, 0]} size={LABEL}
               color={toneColor(p)} anchor={[0, 0.5]} />
           ))}
           <Tag lines={[areaName(mine.dong)]} position={[0, towerLabels.top, 0]} size={1.7} color={palette.mark} />
-          <Tag lines={["살기 값", amount(mine.live)]} position={[-PIECE * 0.75, towerLabels.live, 0]} size={1.3} color={palette.live} anchor={[1, 0.5]} />
-          <Tag lines={["사기 값", amount(mine.buy)]} position={[-PIECE * 0.75, towerLabels.buy, 0]} size={1.3} color={palette.buy} anchor={[1, 0.5]} />
+          <Tag lines={[tr(lang, "살기 값"), amount(mine.live)]} position={[-PIECE * 0.75, towerLabels.live, 0]} size={1.3} color={palette.live} anchor={[1, 0.5]} />
+          <Tag lines={[tr(lang, "사기 값"), amount(mine.buy)]} position={[-PIECE * 0.75, towerLabels.buy, 0]} size={1.3} color={palette.buy} anchor={[1, 0.5]} />
+          {/* The twin: a slim tower further left, on the same scale (its whole price is about this 동's 살기 값) */}
+          {twinTower && (
+            <>
+              <mesh position={[TWIN_X, twinTower.base + twinTower.live / 2, 0]} scale={[TWIN_W, Math.max(0.002, twinTower.live), TWIN_W]}>
+                <boxGeometry />
+                <meshLambertMaterial color={palette.live} />
+              </mesh>
+              {twinTower.buy > 0.01 && (
+                <mesh position={[TWIN_X, twinTower.base + twinTower.live + twinTower.gap + twinTower.buy / 2, 0]} scale={[TWIN_W, twinTower.buy, TWIN_W]}>
+                  <boxGeometry />
+                  <meshLambertMaterial color={palette.buy} />
+                </mesh>
+              )}
+              <Tag lines={[`${tr(lang, "쌍둥이")} · ${areaName(twinTower.dong)}`, `${tr(lang, "실거래가")} ${amount(twinTower.actual)}`]}
+                position={[TWIN_X, twinTower.top + 1.8, 0]} size={1.15} color={palette.mark} />
+            </>
+          )}
         </Billboard>
       )}
       {/* Several towers: each its name and 사기 값 on top */}
       {/* (every other one a little higher, so neighbours' tags do not cover each other) */}
       {labelsOn && towers && !mine && towers.list.map((t, j) => (
-        <Tag key={t.dong} lines={[areaName(t.dong), `사기 ${amount(t.d.buy)}`]} position={[t.centre[0], topOf(t) + small * (1.4 + (j % 2) * 2.3), t.centre[1]]}
+        <Tag key={t.dong} lines={[areaName(t.dong), `${tr(lang, "사기")} ${amount(t.d.buy)}`]} position={[t.centre[0], topOf(t) + small * (1.4 + (j % 2) * 2.3), t.centre[1]]}
           size={small} color={palette.buy} />
       ))}
 
