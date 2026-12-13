@@ -235,8 +235,9 @@ export function TouchMap({ areas, model, palette, picked, route, onPick, onRoute
         v.x += dx; v.y += dy;
         onPan(dx / size.w, dy / size.h);
       } else {
-        // Two fingers: turn and tilt by their movement, size by their distance
-        const turn = dx * 0.006, tilt = dy * 0.004, k = g.d > 0 && d > 0 ? d / g.d : 1;
+        // Two fingers: turn and tilt by their movement, size by their distance. Like holding the near edge of
+        // the map: fingers to the right turn its near side right; fingers up push its far side away.
+        const turn = -dx * 0.006, tilt = -dy * 0.004, k = g.d > 0 && d > 0 ? d / g.d : 1;
         v.turn += turn; // the same way the screen's map turns
         v.tilt = Math.min(MAX_TILT, Math.max(0, v.tilt + tilt));
         v.size = Math.min(6, Math.max(0.5, v.size * k));

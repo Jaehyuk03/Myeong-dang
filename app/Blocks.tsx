@@ -19,8 +19,11 @@ import { sound } from "./sound";
 //   hands together → the blocks lie flat on the ground: the three layers overlap
 //   hands apart    → each 동 raises a 살기 block (below) and a 사기 block (above), a little apart.
 //                    Block height = money, on one scale for the whole city, so fully open shows the real ratio.
-//   a picked 동    → its column comes apart where it stands, into a tower of its parts, each on the one before:
-//                    기본 땅값 + the 살기 parts = 살기 값, then the 사기 parts + 설명 안 되는 몫 = 사기 값. The map stays in place.
+//   a picked 동    → the view moves in on it and the rest of the map goes see-through. With the hands open its column
+//                    comes apart where it stands, into a tower of its parts, each on the one before:
+//                    기본 땅값 + the 살기 parts = 살기 값, then the 사기 parts + 설명 안 되는 몫 = 사기 값.
+//   a drawn line   → the same for every 동 it crosses, all at once: one view that holds them all, a tower on each
+//                    (on one scale, so they compare), each with its name and 사기 값.
 //
 // Layer 1 is the ground (Ground.tsx). Each 동's blocks stand on its own ground (its average height), and grow out of it:
 // with the hands together nothing but the ground is there.
@@ -315,34 +318,73 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
   // ---- The ground: Ground.tsx; the satellite photo, when it is on, needs the grid it was made for ----
   const photo = useMemo(() => (groundMap ? { ...groundMap, cols, rows } : null), [groundMap, cols, rows]);
 
-  // ---- The picked 동, taken apart where it stands -------------------------------------------
-  const mine = picked != null ? byArea.get(picked) ?? null : null;
-  const pieces = useMemo(() => {
-    if (!mine) return null;
-    const list: Piece[] = [{ label: "기본 땅값", value: model.base, tone: "live" }];
-    model.features.forEach((f, j) => { if (f.side === "live") list.push({ label: f.label, value: mine.parts[j], tone: "live" }); });
-    model.features.forEach((f, j) => { if (f.side === "buy") list.push({ label: f.label, value: mine.parts[j], tone: "buy" }); });
-    list.push({ label: "설명 안 되는 몫", value: mine.other, tone: "other" });
-    // Each part starts where the one before ended (a part below 0 steps back down). 사기 parts sit one GAP higher.
-    let sum = 0, high = mine.actual;
-    const laid = list.map((p) => {
-      const from = Math.min(sum, sum + p.value), to = Math.max(sum, sum + p.value);
-      sum += p.value; high = Math.max(high, sum);
-      return { ...p, from, to, lift: p.tone === "live" ? 0 : 1 };
+  // ---- The 동 taken apart where they stand: the picked one, or every 동 on a drawn line ----------
+  const chosen = useMemo(() => {
+    if (picked != null) return byArea.has(picked) ? [picked] : [];
+    return route ? [...new Set(route.runs.map((r) => r.dong))].filter((k) => byArea.has(k) && areas[k]) : [];
+  }, [picked, route, byArea, areas]);
+  const mine = chosen.length === 1 ? byArea.get(chosen[0]) ?? null : null; // one 동: the full labels
+  const towers = useMemo(() => {
+    if (!chosen.length) return null;
+    const one = chosen.length === 1;
+    const list = chosen.map((k) => {
+      const d = byArea.get(k)!;
+      const parts: Piece[] = [{ label: "기본 땅값", value: model.base, tone: "live" }];
+      model.features.forEach((f, j) => { if (f.side === "live") parts.push({ label: f.label, value: d.parts[j], tone: "live" }); });
+      model.features.forEach((f, j) => { if (f.side === "buy") parts.push({ label: f.label, value: d.parts[j], tone: "buy" }); });
+      parts.push({ label: "설명 안 되는 몫", value: d.other, tone: "other" });
+      // Each part starts where the one before ended (a part below 0 steps back down). 사기 parts sit one GAP higher.
+      let sum = 0, high = d.actual;
+      const laid = parts.map((p) => {
+        const from = Math.min(sum, sum + p.value), to = Math.max(sum, sum + p.value);
+        sum += p.value; high = Math.max(high, sum);
+        return { ...p, from, to, lift: p.tone === "live" ? 0 : 1 };
+      });
+      const { across, centre } = shapeOf(k);
+      // One 동: PIECE across. Several: no wider than their own 동, so neighbours do not run into each other.
+      const width = one ? PIECE : Math.min(PIECE, across * 0.8);
+      return { dong: k, d, laid, high, base: baseOf[k], across, centre, width, piece: prism(shapeOf(k, PIECE).shape) };
     });
-    return { laid, high, base: baseOf[mine.dong], ...shapeOf(mine.dong), piece: prism(shapeOf(mine.dong, PIECE).shape) };
-  }, [mine, model, areas, W, D, baseOf]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => pieces?.piece.dispose(), [pieces]);
-  // The picked 동's border, lying on the ground: still there when the rest of the map goes see-through
+    // The box they stand in, for the view, and the way the line runs (first 동 to last)
+    const xs = list.map((t) => t.centre[0]), zs = list.map((t) => t.centre[1]);
+    const first = list[0].centre, last = list[list.length - 1].centre;
+    const run = Math.hypot(last[0] - first[0], last[1] - first[1]);
+    const dx = Math.max(...xs) - Math.min(...xs), dz = Math.max(...zs) - Math.min(...zs);
+    const dir: [number, number] = run > 0.5 ? [(last[0] - first[0]) / run, (last[1] - first[1]) / run] : dx > dz ? [1, 0] : [0, 1];
+    const width = Math.max(...list.map((t) => t.across));
+    const box = {
+      x: (Math.min(...xs) + Math.max(...xs)) / 2, z: (Math.min(...zs) + Math.max(...zs)) / 2,
+      span: Math.max(dx, dz) + width,
+      long: Math.max(...list.map((t) => Math.abs((t.centre[0] - first[0]) * dir[0] + (t.centre[1] - first[1]) * dir[1]))) + width, // along the line
+      dir,
+      base: Math.max(...list.map((t) => t.base)),
+      parts: Math.max(...list.map((t) => t.laid.length)),
+    };
+    // All on one scale, so the towers compare. Several: the towers made smaller as a whole (height, float, gaps),
+    // to about half the row's length, so the row fills the wide screen and every tower fits.
+    const f = one ? 1 : Math.min(1, (box.long * 0.55) / (FLOAT + SHOW + GAP + box.parts * SPLIT));
+    const show = SHOW * f, float = FLOAT * f, split = SPLIT * f;
+    const unit = show / Math.max(...list.map((t) => t.high));
+    // Every part of every tower in one list (one mesh each)
+    const all = list.flatMap((t, j) => t.laid.map((p, i) => ({ t, j, p, i })));
+    return { list, unit, show, float, split, box, all };
+  }, [chosen, model, areas, W, D, baseOf]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => towers?.list.forEach((t) => t.piece.dispose()), [towers]);
+  // Their borders, lying on the ground: still there when the rest of the map goes see-through
   const outline = useMemo(() => {
-    if (picked == null || !areas[picked]) return null;
-    const points = (areas[picked].ring as [number, number][]).map(([lon, lat]) => {
-      const [x, z] = toWorld(lon, lat);
-      const c = Math.min(cols - 1, Math.max(0, Math.floor((x / W + 0.5) * cols))), r = Math.min(rows - 1, Math.max(0, Math.floor((z / D + 0.5) * rows)));
-      return new THREE.Vector3(x, Math.max(0, terrain.height[r * cols + c]) * up + 0.08, z);
+    if (!chosen.length) return null;
+    const rings = chosen.map((k) => {
+      const points = (areas[k].ring as [number, number][]).map(([lon, lat]) => {
+        const [x, z] = toWorld(lon, lat);
+        const c = Math.min(cols - 1, Math.max(0, Math.floor((x / W + 0.5) * cols))), r = Math.min(rows - 1, Math.max(0, Math.floor((z / D + 0.5) * rows)));
+        return new THREE.Vector3(x, Math.max(0, terrain.height[r * cols + c]) * up + 0.08, z);
+      });
+      return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points, true, "centripetal"), points.length * 2, chosen.length === 1 ? 0.07 : 0.04, 5, true);
     });
-    return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points, true, "centripetal"), points.length * 2, 0.07, 5, true);
-  }, [picked, areas, W, D, cols, rows, terrain, up]); // eslint-disable-line react-hooks/exhaustive-deps
+    const merged = mergeGeometries(rings);
+    rings.forEach((g) => g.dispose());
+    return merged;
+  }, [chosen, areas, W, D, cols, rows, terrain, up]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => outline?.dispose(), [outline]);
 
   // ---- Motion -------------------------------------------------------------------------
@@ -350,7 +392,7 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
   const apart = useRef(0); // 0 = the pieces sit in their 동, 1 = they stand in the waterfall
   const glide = useRef(0); // frames left to move the view after a pick (after that, the hands and mouse own the view)
   const rang = useRef<boolean[]>([]); // which parts of the tower have made their sound
-  useEffect(() => { apart.current = 0; if (open.current > 0.15) glide.current = 150; rang.current = []; }, [picked]); // closed: the view stays where the fingers left it
+  useEffect(() => { apart.current = 0; glide.current = 150; rang.current = []; }, [towers]); // a new pick or line: the view moves to it
   const wide = useRef(false); // is the waterfall out? (a 동 picked and the hands open)
   const blockMesh = useRef<THREE.Mesh>(null), buyBlockMesh = useRef<THREE.Mesh>(null), blockLines = useRef<THREE.LineSegments>(null);
   const openUniform = useMemo(() => ({ value: 0 }), []);
@@ -379,18 +421,20 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
   const wantTarget = useMemo(() => new THREE.Vector3(), []);
 
   const dim = useMemo(() => ({ value: 1 }), []); // 1 = the map as it is, DIM = see-through while a 동 is taken apart
-  const stem = useMemo(() => new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), []);
+  // A thin line from each 동 up to its tower: where the parts were taken from
+  const stem = useMemo(() => new THREE.BufferGeometry().setFromPoints((towers?.list ?? []).flatMap(() => [new THREE.Vector3(), new THREE.Vector3()])), [towers]);
   useEffect(() => () => stem.dispose(), [stem]);
 
   useFrame(() => {
     open.current += (spread - open.current) * 0.08;
-    apart.current += ((mine ? 1 : 0) - apart.current) * 0.05;
+    apart.current += ((towers ? 1 : 0) - apart.current) * 0.05;
     const e = Math.max(0.002, open.current);
     // Closed: no blocks at all, only the ground. Opening: they fade in as they rise.
     const shown = open.current > 0.01, fade = smooth(open.current / 0.12);
     openUniform.value = e;
-    // A 동 taken apart: the rest of the map (pillars and ground) goes see-through, so only it stands out
-    dim.value += ((mine && open.current > 0.1 ? DIM : 1) - dim.value) * 0.06;
+    // 동 taken apart: the rest of the map (pillars and ground) goes see-through, so only they stand out
+    // (hands closed: no towers yet, so the ground stays half there, to see where they are)
+    dim.value += ((towers ? (open.current > 0.1 ? DIM : 0.6) : 1) - dim.value) * 0.06;
     const see = (buyLook === "glass" ? 0.4 : 1) * dim.value, d = dim.value;
     blockMaterial.opacity = fade * d; lineMaterial.opacity = 0.2 * fade * d; pillarMaterial.opacity = fade * d;
     buyBlockMaterial.opacity = see * fade; buyPillarMaterial.opacity = see * fade;
@@ -404,49 +448,67 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
     }
     if (blockLines.current) blockLines.current.visible = shown;
 
-    if (pieces) {
-      const inMap = HEIGHT / top, inShow = SHOW / pieces.high;
-      pieces.laid.forEach((p, i) => {
-        const m = pieceMeshes.current[i];
+    if (towers) {
+      const inMap = HEIGHT / top, inShow = towers.unit, pos = stem.attributes.position as THREE.BufferAttribute;
+      towers.all.forEach(({ t, j, p, i }, k) => {
+        const m = pieceMeshes.current[k];
         if (!m) return;
-        const t = smooth(apart.current * 1.6 - i * 0.04); // one after another
+        const go = smooth(apart.current * 1.6 - i * 0.04 - j * 0.03); // one after another, tower after tower
         // From the 동's own block to a slim tower floating above the same spot: taller, each part apart from the next
-        const unit = inMap + (inShow - inMap) * t, wide = pieces.across / PIECE + (1 - pieces.across / PIECE) * t;
-        m.position.set(pieces.centre[0], pieces.base + (FLOAT * t + p.from * unit + p.lift * GAP + i * SPLIT * t) * e, pieces.centre[1]);
+        const unit = inMap + (inShow - inMap) * go, wide = (t.across + (t.width - t.across) * go) / PIECE;
+        m.position.set(t.centre[0], t.base + (towers.float * go + p.from * unit + p.lift * GAP + i * towers.split * go) * e, t.centre[1]);
         m.scale.set(wide, Math.max(0.002, (p.to - p.from) * unit * e), wide);
         m.visible = shown;
-        // Each part, as it lifts off: wood for 살기, a coin for 사기, a little higher each time (lower for a part below 0)
-        if (shown && t > 0.5 && !rang.current[i]) {
+        // Each part of the first tower, as it lifts off: wood for 살기, a coin for 사기, a little higher each time
+        if (j === 0 && shown && go > 0.5 && !rang.current[i]) {
           rang.current[i] = true;
           if (p.tone === "live") sound.play("wood", { rate: p.value < 0 ? 0.7 : 0.85 + i * 0.05 });
           else sound.play("coin", { rate: p.value < 0 ? 0.75 : 0.9 + (i % 6) * 0.06 });
         }
       });
-      // A thin line from the 동 up to its tower: where the parts were taken from
-      const pos = stem.attributes.position as THREE.BufferAttribute, [x, z] = pieces.centre;
-      pos.setXYZ(0, x, pieces.base, z); pos.setXYZ(1, x, pieces.base + FLOAT * smooth(apart.current * 1.6) * e, z);
+      towers.list.forEach((t, j) => {
+        pos.setXYZ(j * 2, t.centre[0], t.base, t.centre[1]);
+        pos.setXYZ(j * 2 + 1, t.centre[0], t.base + towers.float * smooth(apart.current * 1.6) * e, t.centre[1]);
+      });
       pos.needsUpdate = true;
     }
-    const on = !!pieces && apart.current > 0.85 && spread > 0.3 && Math.abs(spread - open.current) < 0.05; // once the tower stands
+    const on = !!towers && apart.current > 0.85 && spread > 0.3 && Math.abs(spread - open.current) < 0.05; // once the towers stand
     if (on !== labelsOn) setLabelsOn(on);
 
-    const near = !!pieces && open.current > 0.15;
+    const near = !!towers && open.current > 0.15;
     if (near !== wide.current) { wide.current = near; glide.current = 150; }
-    // After a pick the view moves in until the tower fills the screen, a little from the side so it stands up. And back again.
+    // After a pick or a line, the view moves in until what was chosen fills the screen. Hands closed: from above,
+    // onto their borders on the ground. Hands open: a little from the side, so the towers stand up. Nothing: back out.
     if (orbit && glide.current > 0) {
       glide.current--;
-      let dist = 27, phi = 0.95;
-      if (near && pieces) {
-        const tall = (FLOAT + SHOW + GAP + pieces.laid.length * SPLIT) * Math.max(0.4, spread);
-        wantTarget.set(pieces.centre[0], pieces.base + tall * 0.68, pieces.centre[1]); // above its middle: the formula line covers the top of the screen
-        dist = Math.max(8, (tall * 0.78) / Math.tan(((camera as THREE.PerspectiveCamera).fov * Math.PI) / 360));
-        phi = 1.2;
+      const half = Math.tan(((camera as THREE.PerspectiveCamera).fov * Math.PI) / 360), aspect = 3.2; // the screen is 3.2 times wider than high
+      const view = new THREE.Spherical().setFromVector3(camera.position.clone().sub(orbit.target));
+      let dist = 27, phi = 0.95, theta = view.theta;
+      if (towers) {
+        const b = towers.box, one = towers.list.length === 1;
+        const tall = near ? (towers.float + towers.show + GAP + b.parts * towers.split) * Math.max(0.4, spread) : 0;
+        if (one) {
+          // above its middle: the formula line covers the top of the screen
+          wantTarget.set(b.x, b.base + tall * 0.68, b.z);
+          dist = near ? Math.max(8, b.span * 1.1, (tall * 0.78) / half) : Math.max(3.5, b.span * 1.5);
+          phi = near ? 1.2 : 0.75;
+        } else {
+          // Several: look at the line from the side (the side nearer the view now), so the towers stand in a row
+          // across the screen, left of the section panel (the row fills about 60% of the width)
+          const a = Math.atan2(-b.dir[1], b.dir[0]), wrap = (r: number) => Math.atan2(Math.sin(r), Math.cos(r));
+          theta = Math.abs(wrap(a - view.theta)) < Math.PI / 2 ? a : a + Math.PI;
+          // (hands closed: from higher up, which sees less across, so further back)
+          dist = Math.max(4, (b.long / (2 * half * aspect * 0.6)) * (near ? 1 : 1.7), near ? (tall * 1.05) / half : 0);
+          phi = near ? 1.15 : 0.8;
+          const right = new THREE.Vector3(Math.cos(theta), 0, -Math.sin(theta)).multiplyScalar(0.17 * 2 * dist * half * aspect);
+          wantTarget.set(b.x, b.base + tall * 0.62, b.z).add(right);
+        }
       } else wantTarget.set(0, 2, 0);
       const step = wantTarget.clone().sub(orbit.target).multiplyScalar(0.06);
-      orbit.target.add(step); camera.position.add(step);
-      const view = new THREE.Spherical().setFromVector3(camera.position.clone().sub(orbit.target));
+      orbit.target.add(step);
       view.radius += (dist - view.radius) * 0.06;
       view.phi += (phi - view.phi) * 0.06;
+      view.theta += Math.atan2(Math.sin(theta - view.theta), Math.cos(theta - view.theta)) * 0.06;
       camera.position.copy(orbit.target).add(new THREE.Vector3().setFromSpherical(view));
       orbit.update();
     }
@@ -525,14 +587,17 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
   const sign = (v: number) => (v >= 0 ? `+${money(v * fill)}` : `−${money(-v * fill)}`);
   const amount = (v: number) => money(v * fill);
   const toneColor = (p: Piece) => (p.tone === "live" ? palette.live : palette.buy);
-  // The tower's labels: each part's name and amount to its right (pushed up when they would overlap),
-  // 살기 값 and 사기 값 to its left, the 동's name on top.
+  // One tower: each part's name and amount to its right (pushed up when they would overlap),
+  // 살기 값 and 사기 값 to its left, the 동's name on top. Several: each its name and 사기 값 on top.
+  const o = Math.max(0.002, spread);
+  const topOf = (t: NonNullable<typeof towers>["list"][number]) => t.base + (towers!.float + t.high * towers!.unit + GAP + t.laid.length * towers!.split) * o;
+  const small = towers ? Math.min(0.75, Math.max(0.25, towers.box.long * 0.045)) : 0; // several: tags sized to the row
   const towerLabels = (() => {
-    if (!pieces || !mine) return null;
-    const o = Math.max(0.002, spread), unit = SHOW / pieces.high, n = pieces.laid.length; // where the tower ends up
-    const at = (p: (typeof pieces.laid)[number], i: number, h: number) => pieces.base + (FLOAT + h * unit + p.lift * GAP + i * SPLIT) * o;
+    if (!towers || !mine) return null;
+    const t = towers.list[0], unit = towers.unit, n = t.laid.length; // where the tower ends up
+    const at = (p: (typeof t.laid)[number], i: number, h: number) => t.base + (FLOAT + h * unit + p.lift * GAP + i * SPLIT) * o;
     let last = -Infinity;
-    const parts = pieces.laid.map((p, i) => {
+    const parts = t.laid.map((p, i) => {
       const y = Math.max(at(p, i, (p.from + p.to) / 2), last + LABEL * 1.15);
       last = y;
       return { p, i, y };
@@ -542,9 +607,9 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
       return (Math.min(...ys) + Math.max(...ys)) / 2;
     };
     const live = middle("live");
-    return { parts, live, buy: Math.max(middle("buy"), live + 3), top: Math.max(last, at(pieces.laid[n - 1], n - 1, pieces.high)) + 1.6 };
+    return { parts, live, buy: Math.max(middle("buy"), live + 3), top: Math.max(last, at(t.laid[n - 1], n - 1, t.high)) + 1.6 };
   })();
-  const [cx, cz] = pieces?.centre ?? [0, 0];
+  const [cx, cz] = towers?.list[0].centre ?? [0, 0];
 
   return (
     <>
@@ -577,9 +642,9 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
         </>
       )}
 
-      {/* The picked 동, in pieces */}
-      {pieces && pieces.laid.map((p, i) => (
-        <mesh key={`${picked}-${i}`} ref={(m) => { pieceMeshes.current[i] = m; }} geometry={pieces.piece} onClick={(e) => e.stopPropagation()}>
+      {/* The picked 동 (or every 동 on the line), in pieces */}
+      {towers && towers.all.map(({ t, p, i }, k) => (
+        <mesh key={`${t.dong}-${i}`} ref={(m) => { pieceMeshes.current[k] = m; }} geometry={t.piece} onClick={(e) => e.stopPropagation()}>
           {p.value < 0 ? (
             // A part that makes this 동 cheaper: an empty box going down
             <meshBasicMaterial color={palette.ink} wireframe transparent opacity={0.5} />
@@ -588,24 +653,30 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
           )}
         </mesh>
       ))}
-      {pieces && <lineSegments geometry={stem} raycast={() => null}><lineBasicMaterial color={palette.mark} /></lineSegments>}
-      {pieces && outline && (
+      {towers && <lineSegments geometry={stem} raycast={() => null}><lineBasicMaterial color={palette.mark} /></lineSegments>}
+      {towers && outline && (
         <mesh geometry={outline} renderOrder={8} raycast={() => null}>
           <meshBasicMaterial color={palette.mark} depthTest={false} transparent opacity={0.9} />
         </mesh>
       )}
       {/* The labels turn with the view, so they always stand beside the tower: parts on the right, sums on the left */}
-      {pieces && labelsOn && towerLabels && (
+      {labelsOn && towerLabels && mine && (
         <Billboard position={[cx, 0, cz]} lockX lockZ>
           {towerLabels.parts.map(({ p, i, y }) => (
             <Tag key={i} lines={[`${p.label} ${i === 0 ? amount(p.value) : sign(p.value)}`]} position={[PIECE * 0.75, y, 0]} size={LABEL}
               color={toneColor(p)} anchor={[0, 0.5]} />
           ))}
-          <Tag lines={[areaName(mine!.dong)]} position={[0, towerLabels.top, 0]} size={1.7} color={palette.mark} />
-          <Tag lines={["살기 값", amount(mine!.live)]} position={[-PIECE * 0.75, towerLabels.live, 0]} size={1.3} color={palette.live} anchor={[1, 0.5]} />
-          <Tag lines={["사기 값", amount(mine!.buy)]} position={[-PIECE * 0.75, towerLabels.buy, 0]} size={1.3} color={palette.buy} anchor={[1, 0.5]} />
+          <Tag lines={[areaName(mine.dong)]} position={[0, towerLabels.top, 0]} size={1.7} color={palette.mark} />
+          <Tag lines={["살기 값", amount(mine.live)]} position={[-PIECE * 0.75, towerLabels.live, 0]} size={1.3} color={palette.live} anchor={[1, 0.5]} />
+          <Tag lines={["사기 값", amount(mine.buy)]} position={[-PIECE * 0.75, towerLabels.buy, 0]} size={1.3} color={palette.buy} anchor={[1, 0.5]} />
         </Billboard>
       )}
+      {/* Several towers: each its name and 사기 값 on top */}
+      {/* (every other one a little higher, so neighbours' tags do not cover each other) */}
+      {labelsOn && towers && !mine && towers.list.map((t, j) => (
+        <Tag key={t.dong} lines={[areaName(t.dong), `사기 ${amount(t.d.buy)}`]} position={[t.centre[0], topOf(t) + small * (1.4 + (j % 2) * 2.3), t.centre[1]]}
+          size={small} color={palette.buy} />
+      ))}
 
       <OrbitControls makeDefault target={[0, 2, 0]} />
     </>
