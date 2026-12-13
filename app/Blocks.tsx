@@ -18,8 +18,8 @@ import type { Route } from "./Touch";
 //   hands together → the blocks lie flat on the ground: the three layers overlap
 //   hands apart    → each 동 raises a 살기 block (below) and a 사기 block (above), a little apart.
 //                    Block height = money, on one scale for the whole city, so fully open shows the real ratio.
-//   a picked 동    → its column breaks into its parts, which fly out to the right as a waterfall:
-//                    기본 땅값 + six 살기 parts = 살기 값, four 사기 parts + 설명 안 되는 몫 = 사기 값, then 실거래가.
+//   a picked 동    → its column comes apart where it stands, into a tower of its parts, each on the one before:
+//                    기본 땅값 + the 살기 parts = 살기 값, then the 사기 parts + 설명 안 되는 몫 = 사기 값. The map stays in place.
 //
 // Layer 1 is the ground (Ground.tsx). Each 동's blocks stand on its own ground (its average height), and grow out of it:
 // with the hands together nothing but the ground is there.
@@ -28,9 +28,9 @@ const WIDTH = 30; // world units across the longer side of the city
 const HEIGHT = 10; // world units for the highest real price
 const GAP = 0.35; // world units between the 살기 block and the 사기 block, fully open
 const SHRINK = 0.86; // each 동 a little smaller than its border, so neighbours read as separate bars
-const PIECE = 1.5; // world units across one piece of the waterfall
-const STEP = 2.0; // world units from one piece to the next
-const SHOW = 11; // world units for the picked 동's whole price in the waterfall
+const PIECE = 1.3; // world units across the picked 동's tower of parts
+const SHOW = 6; // world units for the picked 동's whole price, in its tower
+const SPLIT = 0.22; // world units between two parts of the tower, fully apart
 const PILLAR = 7; // world units for the highest price, in the pillar styles (lower than the blocks: there are many more)
 
 type Ring = [number, number][];
@@ -290,8 +290,9 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
       items.forEach((p, n) => {
         dummy.position.set(p.x, p.base, p.z); dummy.scale.set(fine.width, 1, fine.width); dummy.updateMatrix();
         mesh.setMatrixAt(n, dummy.matrix);
-        const faded = picked != null ? p.dong !== picked : !!onRoute && !onRoute.has(p.dong);
-        mesh.setColorAt(n, c.copy(p.color ?? color).lerp(bg, faded ? (picked != null ? 0.6 : 0.75) : 0));
+        // A picked 동: its own pillars step back (its tower of parts stands there), the rest fade. A line: what it misses fades.
+        const fade = picked != null ? (p.dong === picked ? 0.9 : 0.6) : onRoute && !onRoute.has(p.dong) ? 0.75 : 0;
+        mesh.setColorAt(n, c.copy(p.color ?? color).lerp(bg, fade));
       });
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
@@ -303,8 +304,7 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
   // ---- The ground: Ground.tsx; the satellite photo, when it is on, needs the grid it was made for ----
   const photo = useMemo(() => (groundMap ? { ...groundMap, cols, rows } : null), [groundMap, cols, rows]);
 
-  // ---- The picked 동, taken apart -------------------------------------------------------
-  const east = useMemo(() => Math.max(...areas.flatMap((a) => (a.ring as Ring).map(([lon, lat]) => toWorld(lon, lat)[0]))), [areas, W, D]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ---- The picked 동, taken apart where it stands -------------------------------------------
   const mine = picked != null ? byArea.get(picked) ?? null : null;
   const pieces = useMemo(() => {
     if (!mine) return null;
@@ -312,20 +312,14 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
     model.features.forEach((f, j) => { if (f.side === "live") list.push({ label: f.label, value: mine.parts[j], tone: "live" }); });
     model.features.forEach((f, j) => { if (f.side === "buy") list.push({ label: f.label, value: mine.parts[j], tone: "buy" }); });
     list.push({ label: "설명 안 되는 몫", value: mine.other, tone: "other" });
-    // Waterfall: each piece starts where the one before ended. 사기 pieces sit one GAP higher, like the blocks.
-    let sum = 0, high = mine.actual, slot = 0;
-    const laid = list.map((p, i) => {
+    // Each part starts where the one before ended (a part below 0 steps back down). 사기 parts sit one GAP higher.
+    let sum = 0, high = mine.actual;
+    const laid = list.map((p) => {
       const from = Math.min(sum, sum + p.value), to = Math.max(sum, sum + p.value);
       sum += p.value; high = Math.max(high, sum);
-      if (i && p.tone === "buy" && list[i - 1].tone === "live") slot += 0.6; // a little space between 살기 and 사기
-      return { ...p, from, to, lift: p.tone === "live" ? 0 : 1, slot: slot++ };
+      return { ...p, from, to, lift: p.tone === "live" ? 0 : 1 };
     });
-    // Last, the whole price as one bar: 살기 값 below, 사기 값 above
-    slot += 0.6;
-    laid.push({ label: "살기 값", value: mine.live, tone: "live", sum: true, from: 0, to: mine.live, lift: 0, slot });
-    laid.push({ label: "실거래가", value: mine.actual, tone: "buy", sum: true, from: mine.live, to: mine.actual, lift: 1, slot });
-    const middle = (tone: string) => { const s = laid.filter((p) => !p.sum && (p.tone === tone || (tone === "buy" && p.tone === "other"))).map((p) => p.slot); return (Math.min(...s) + Math.max(...s)) / 2; };
-    return { laid, high, base: baseOf[mine.dong], middles: [middle("live"), middle("buy")], ...shapeOf(mine.dong), piece: prism(shapeOf(mine.dong, PIECE).shape) };
+    return { laid, high, base: baseOf[mine.dong], ...shapeOf(mine.dong), piece: prism(shapeOf(mine.dong, PIECE).shape) };
   }, [mine, model, areas, W, D, baseOf]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => pieces?.piece.dispose(), [pieces]);
 
@@ -358,8 +352,6 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
   useEffect(() => () => { blockMaterial.dispose(); lineMaterial.dispose(); }, [blockMaterial, lineMaterial]);
   useEffect(() => { lineMaterial.color.set(palette.ink); }, [lineMaterial, palette]);
   const pieceMeshes = useRef<(THREE.Mesh | null)[]>([]);
-  const leader = useMemo(() => new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), []);
-  const leaderLine = useRef<THREE.LineSegments>(null);
   const [labelsOn, setLabelsOn] = useState(false);
   const wantTarget = useMemo(() => new THREE.Vector3(), []);
 
@@ -381,37 +373,31 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
     if (blockLines.current) blockLines.current.visible = shown;
 
     if (pieces) {
-      const start = east + 4, inMap = HEIGHT / top, inShow = SHOW / pieces.high;
+      const inMap = HEIGHT / top, inShow = SHOW / pieces.high;
       pieces.laid.forEach((p, i) => {
         const m = pieceMeshes.current[i];
         if (!m) return;
         const t = smooth(apart.current * 1.6 - i * 0.04); // one after another
-        const x0 = pieces.centre[0], z0 = pieces.centre[1], x1 = start + p.slot * STEP, z1 = 0;
+        // From the 동's own block to a slim tower on the same spot: taller, and each part a little apart from the next
         const unit = inMap + (inShow - inMap) * t, wide = pieces.across / PIECE + (1 - pieces.across / PIECE) * t;
-        const floor = pieces.base * (1 - t); // from the 동's ground to sea level beside the city
-        m.position.set(x0 + (x1 - x0) * t, floor + (p.from * unit + p.lift * GAP) * e, z0 + (z1 - z0) * t);
+        m.position.set(pieces.centre[0], pieces.base + (p.from * unit + p.lift * GAP + i * SPLIT * t) * e, pieces.centre[1]);
         m.scale.set(wide, Math.max(0.002, (p.to - p.from) * unit * e), wide);
-        m.visible = shown && (!p.sum || t > 0.9);
+        m.visible = shown;
       });
-      const pos = leader.attributes.position as THREE.BufferAttribute;
-      pos.setXYZ(0, pieces.centre[0], pieces.base + 0.05, pieces.centre[1]); pos.setXYZ(1, start - 1, 0.05, 0);
-      pos.needsUpdate = true;
-      if (leaderLine.current) leaderLine.current.visible = shown;
-      leaderLine.current?.computeLineDistances();
     }
     const on = !!pieces && apart.current > 0.85 && open.current > 0.3;
     if (on !== labelsOn) setLabelsOn(on);
 
-    const nowWide = !!pieces && open.current > 0.15;
-    if (nowWide !== wide.current) { wide.current = nowWide; glide.current = 120; }
-    // After a pick the view slides and steps back to take in the city and the waterfall together, and back again.
+    const near = !!pieces && open.current > 0.15;
+    if (near !== wide.current) { wide.current = near; glide.current = 120; }
+    // After a pick the view only leans in a little towards the tower; the city stays where it is. And back again.
     if (orbit && glide.current > 0) {
       glide.current--;
-      const end = east + 4 + (pieces?.laid.at(-1)?.slot ?? 0) * STEP;
-      wantTarget.set(nowWide ? (-W / 2 + end) / 2 : 0, nowWide ? 4.5 : 2, 0);
+      if (near && pieces) wantTarget.set(pieces.centre[0] * 0.5, 3.5 + pieces.base * 0.5, pieces.centre[1] * 0.5);
+      else wantTarget.set(0, 2, 0);
       const step = wantTarget.clone().sub(orbit.target).multiplyScalar(0.06);
       orbit.target.add(step); camera.position.add(step);
-      const offset = camera.position.clone().sub(orbit.target), want = nowWide ? 38 : 27;
+      const offset = camera.position.clone().sub(orbit.target), want = near ? 24 : 27;
       camera.position.copy(orbit.target).add(offset.setLength(offset.length() + (want - offset.length()) * 0.06));
       orbit.update();
     }
@@ -463,7 +449,25 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
   const sign = (v: number) => (v >= 0 ? `+${money(v * fill)}` : `−${money(-v * fill)}`);
   const amount = (v: number) => money(v * fill);
   const toneColor = (p: Piece) => (p.tone === "live" ? palette.live : palette.buy);
-  const start = east + 4;
+  // The tower's labels: each part's name and amount to its right (pushed up when they would overlap),
+  // 살기 값 and 사기 값 to its left, the 동's name on top.
+  const towerLabels = (() => {
+    if (!pieces || !mine) return null;
+    const o = open.current, unit = SHOW / pieces.high, n = pieces.laid.length;
+    const at = (p: (typeof pieces.laid)[number], i: number, h: number) => pieces.base + (h * unit + p.lift * GAP + i * SPLIT) * o;
+    let last = -Infinity;
+    const parts = pieces.laid.map((p, i) => {
+      const y = Math.max(at(p, i, (p.from + p.to) / 2), last + 0.62);
+      last = y;
+      return { p, i, y };
+    });
+    const middle = (tone: "live" | "buy") => {
+      const ys = parts.filter(({ p }) => (tone === "live" ? p.tone === "live" : p.tone !== "live")).map(({ p, i }) => at(p, i, (p.from + p.to) / 2));
+      return (Math.min(...ys) + Math.max(...ys)) / 2;
+    };
+    return { parts, live: middle("live"), buy: middle("buy"), top: at(pieces.laid[n - 1], n - 1, pieces.high) + 1.2 };
+  })();
+  const [cx, cz] = pieces?.centre ?? [0, 0];
 
   return (
     <>
@@ -507,25 +511,15 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
           )}
         </mesh>
       ))}
-      {pieces && (
-        <lineSegments ref={leaderLine} geometry={leader}>
-          <lineDashedMaterial color={palette.mark} dashSize={0.5} gapSize={0.35} />
-        </lineSegments>
-      )}
-      {pieces && labelsOn && (
+      {pieces && labelsOn && towerLabels && (
         <>
-          {pieces.laid.map((p, i) => {
-            const y = (p.to * (SHOW / pieces.high) + p.lift * GAP) * open.current;
-            return (
-              <Tag key={i} lines={[p.label, p.sum || i === 0 ? amount(p.value) : sign(p.value)]}
-                position={[start + p.slot * STEP, y + 1.1 + (p.sum ? (p.tone === "buy" ? 0 : -y / 2 - 1.1) : (i % 2) * 1.4), p.sum && p.tone === "live" ? 1.6 : 0]} size={0.62}
-                color={p.sum && p.tone === "buy" ? palette.ink : toneColor(p)} />
-            );
-          })}
-          <Tag lines={[areaName(mine!.dong)]} position={[pieces.centre[0], pieces.base + (mine!.actual / top) * HEIGHT * open.current + 1.6, pieces.centre[1]]}
-            size={0.9} color={palette.mark} />
-          <Tag lines={["살기 값", amount(mine!.live)]} position={[start + pieces.middles[0] * STEP, -1.6, 2.2]} size={0.8} color={palette.live} />
-          <Tag lines={["사기 값", amount(mine!.buy)]} position={[start + pieces.middles[1] * STEP, -1.6, 2.2]} size={0.8} color={palette.buy} />
+          {towerLabels.parts.map(({ p, i, y }) => (
+            <Tag key={i} lines={[`${p.label} ${i === 0 ? amount(p.value) : sign(p.value)}`]} position={[cx + 1.0, y, cz]} size={0.5}
+              color={toneColor(p)} anchor={[0, 0.5]} />
+          ))}
+          <Tag lines={[areaName(mine!.dong)]} position={[cx, towerLabels.top, cz]} size={0.9} color={palette.mark} />
+          <Tag lines={["살기 값", amount(mine!.live)]} position={[cx - 1.0, towerLabels.live, cz]} size={0.7} color={palette.live} anchor={[1, 0.5]} />
+          <Tag lines={["사기 값", amount(mine!.buy)]} position={[cx - 1.0, towerLabels.buy, cz]} size={0.7} color={palette.buy} anchor={[1, 0.5]} />
         </>
       )}
 
@@ -535,7 +529,8 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
 }
 
 // A small name tag of one or more lines, always facing the camera.
-function Tag({ lines, position, size = 0.6, color = "#fff" }: { lines: string[]; position: [number, number, number]; size?: number; color?: string }) {
+// anchor: which point of the tag sits at `position` ([0, 0.5] = its left edge, [1, 0.5] = its right edge)
+function Tag({ lines, position, size = 0.6, color = "#fff", anchor = [0.5, 0.5] }: { lines: string[]; position: [number, number, number]; size?: number; color?: string; anchor?: [number, number] }) {
   const { texture, aspect } = useMemo(() => {
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d")!;
@@ -555,7 +550,7 @@ function Tag({ lines, position, size = 0.6, color = "#fff" }: { lines: string[];
   useEffect(() => () => texture.dispose(), [texture]);
   const h = size * lines.length;
   return (
-    <sprite position={position} scale={[h * aspect, h, 1]} renderOrder={10}>
+    <sprite position={position} scale={[h * aspect, h, 1]} center={anchor} renderOrder={10}>
       <spriteMaterial map={texture} depthTest={false} transparent />
     </sprite>
   );

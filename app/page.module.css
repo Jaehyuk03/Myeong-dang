@@ -909,3 +909,41 @@
 .sectionScreen .section svg {
   aspect-ratio: 1140 / 460;
 }
+
+/* The colour theme, folded away bottom left (the only setting left on the iPad) */
+.paletteDock {
+  position: fixed;
+  left: 12px;
+  bottom: 40px;
+  z-index: 40;
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
+.paletteDock .palettes {
+  padding: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 10px;
+  background: rgba(10, 12, 16, 0.92);
+}
+
+.paletteButton {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+  background: rgba(10, 12, 16, 0.9);
+  color: white;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.paletteButton i {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}

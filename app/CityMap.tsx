@@ -10,7 +10,7 @@ import { Blocks, type BuyLook, type ColumnStyle } from "./Blocks";
 import { Section, TouchPanel, routeSummary, type Route } from "./Touch";
 import type { GapControl } from "./Gap";
 import { districtOfCells, type District } from "./modern";
-import { PALETTES } from "./palettes";
+import { PALETTES, type Palette } from "./palettes";
 import type { Role } from "./sync";
 import { cellValues, priceModel, type Feature } from "./price";
 import { latLonToCell, loadTerrain, type Terrain } from "./terrain";
@@ -91,7 +91,7 @@ export const SCREEN_FRAME: React.CSSProperties = {
   width: "min(100vw, calc(100vh * 1920 / 602))", height: "auto", aspectRatio: "1920 / 602",
 };
 
-export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, onSpread, pick: sharedPick, onPick, onCity, control, link, columns, buyLook, route = null, onRoute, touch = false, onTouch, onOrbit, cityButtons }: {
+export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, onSpread, pick: sharedPick, onPick, onCity, control, link, columns, buyLook, palette = PALETTES[1], route = null, onRoute, touch = false, onTouch, onOrbit, cityButtons }: {
   city: CityKey;
   role?: Role;
   spread?: number;
@@ -103,6 +103,7 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
   link?: { text: string; connected: boolean };
   columns?: ColumnStyle; // the Seoul tweaks (Blocks.tsx), so all three cities look alike
   buyLook?: BuyLook;
+  palette?: Palette; // the colour theme chosen on the iPad
   route?: Route | null; // a line drawn on the iPad's touch map (Touch.tsx)
   onRoute?: (route: Route | null) => void;
   touch?: boolean; // the iPad: the map to touch instead of the panels
@@ -129,7 +130,6 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
   const pick = sharedPick !== undefined ? sharedPick : ownPick, setPick = onPick ?? setOwnPick;
   const goTo = (c: "seoul" | CityKey) => (onCity ? onCity(c) : router.push(c === "seoul" ? "/" : `/${c}`));
   const [panelOpen, setPanelOpen] = useState(true);
-  const palette = PALETTES[1]; // 백자 · 백먹금, as in Seoul
   const wheelSpread = useCallback((dy: number) => setSpread((s) => Math.min(1, Math.max(0, s + dy * 0.0015))), [setSpread]);
 
   useEffect(() => {

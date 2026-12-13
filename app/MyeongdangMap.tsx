@@ -6,10 +6,10 @@ import { MODERN, computeModern, modernTotal, type Deal, type ModernData, type Mo
 import { CityMap, SCREEN_FRAME } from "./CityMap";
 import type { CityKey } from "./cities";
 import { Exploded, type Sheet } from "./Exploded";
-import { Blocks, COLUMN_STYLES, type BuyLook, type ColumnStyle } from "./Blocks";
-import { Breakdown, Layers } from "./Layers";
+import { Blocks, type BuyLook, type ColumnStyle } from "./Blocks";
+import { Breakdown } from "./Layers";
 import { Section, TouchPanel, routeSummary, type Route } from "./Touch";
-import { Gap, type GapControl, type GapStyle, type HyeolLine, type LayerBase, type LayerLook, type LiveFill, type PickMark, type PostShape } from "./Gap";
+import type { GapControl } from "./Gap";
 import { useHands, type HandActions, type HandStatus, type Point, type SpreadAxis } from "./hands";
 import { useShared, useSync, type Role } from "./sync";
 import { PALETTES } from "./palettes";
@@ -56,18 +56,8 @@ const LAYER_HELP: Record<string, string> = {
   compare: "풍수 순위와 현대 순위를 한 색으로. 노랑 = 둘 다, 초록 = 풍수만, 자홍 = 현대만.",
 };
 
-// 살기 · 사기: which features count as 살기. The rest (일자리, 역세권, 학군, and 생활 unless moved) are 사기.
-// "blocks" = 살기 and 사기 blocks per 동, the picked 동 in pieces (Blocks.tsx); "layers" = the exploded stack of price parts
-// (Layers.tsx); "volume" and "columns" = the earlier three-layer view (Gap.tsx).
-type GapView = GapStyle | "layers" | "blocks";
-const GAP_STYLES: [GapView, string][] = [["blocks", "블록 (해결안)"], ["layers", "분해도"], ["volume", "볼륨"], ["columns", "기둥"]];
+// 살기 · 사기: the land (풍수, 한강·남향) and 생활 are 살기; 일자리, 역세권 and 학군 are 사기. Drawn by Blocks.tsx.
 const eokText = (perM2: number) => `${eok84(perM2).toFixed(1)}억`;
-const POST_SHAPES: [PostShape, string][] = [["hex", "육각"], ["circle", "원"], ["square", "사각"]];
-const LIVE_FILLS: [LiveFill, string][] = [["none", "색 없음"], ["blue", "청"]];
-const LAYER_BASES: [LayerBase, string][] = [["stack", "땅 위에 쌓기 (분해도)"], ["value", "값 높이 (이전)"]];
-const HYEOL_LINES: [HyeolLine, string][] = [["path", "혈 잇기"], ["ring", "혈 윤곽"], ["levels", "기의 등고선"], ["none", "없음"]];
-const LOOKS: [LayerLook, string][] = [["lines", "흰 선"], ["surface", "반투명 면"], ["points", "점"]];
-const MARKS: [PickMark, string][] = [["fill", "채우기"], ["outline", "굵은 윤곽"], ["beam", "빛기둥"]];
 const HAND_STATUS: Record<HandStatus, string> = {
   off: "",
   loading: "카메라와 손 인식 모델을 켜는 중… (처음엔 몇 초)",
@@ -75,10 +65,6 @@ const HAND_STATUS: Record<HandStatus, string> = {
   "no-camera": "카메라를 쓸 수 없어요. 브라우저 주소창의 카메라 권한을 허용해 주세요.",
   error: "손 인식 모델을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.",
 };
-const TWIN_METHODS: [TwinMethod, string, string][] = [
-  ["land", "땅이 같은 동네", "살기 조건(풍수·한강)이 가장 비슷한 동네와, 그 동네의 실제 값"],
-  ["price", "살기 값에 살 수 있는 동네", "이 동네의 살기 값으로 실제로 살 수 있는, 사기 값이 적은 동네"],
-];
 
 const SHOW_ITEMS: { key: keyof Show; label: string; swatch: string; group: string }[] = [
   { key: "water", label: "물 (하천·한강)", swatch: "#336bb3", group: "지도" },
@@ -96,6 +82,12 @@ const FACING_NAMES = ["북", "북동", "동", "남동", "남", "남서", "서", 
 const LEGEND = `linear-gradient(to right, ${COLOR_STOPS.map(
   ([t, r, g, b]) => `rgb(${r * 255},${g * 255},${b * 255}) ${t * 100}%`,
 ).join(", ")})`;
+
+// Decided after the tweak rounds (the tweaks are gone from the iPad):
+const COLUMNS: ColumnStyle = "dense"; // 촘촘 기둥 (Blocks.tsx)
+const BUY_LOOK: BuyLook = "solid"; // 사기 as solid gold
+const TWIN: TwinMethod = "price"; // the twin: a 동 you could buy with this 동's 살기 값
+const LIFE_IS_LIVE = true; // 생활 (병원·마트) counts as 살기
 
 // "상계3·4동" → "상계", "종로1가" → "종로", "쌍문동" → "쌍문": lets 법정동 (sales) meet 행정동 (borders).
 const baseName = (n: string) => n.replace(/[\d·,.]+가?동$/, "").replace(/\d+가$/, "").replace(/동$/, "");
@@ -146,16 +138,6 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   const [mapOpacity, setMapOpacity] = useShared(sync, "mapOpacity", 0.45);
   const [exploded, setExploded] = useShared(sync, "exploded", false);
   const [hoverSheet, setHoverSheet] = useState<string | null>(null);
-  const [gapStyle, setGapStyle] = useShared<GapView>(sync, "gapView", "blocks");
-  const [columnStyle, setColumnStyle] = useShared<ColumnStyle>(sync, "columnStyle", "dense"); // how the price stands (Blocks.tsx)
-  const [buyLook, setBuyLook] = useShared<BuyLook>(sync, "buyLook", "solid");
-  const [postShape, setPostShape] = useShared<PostShape>(sync, "postShape", "hex");
-  const [liveFill, setLiveFill] = useShared<LiveFill>(sync, "liveFill", "blue");
-  const [layerBase, setLayerBase] = useShared<LayerBase>(sync, "layerBase", "stack");
-  const [hyeolLine, setHyeolLine] = useShared<HyeolLine>(sync, "hyeolLine", "path");
-  const [volumeOpacity, setVolumeOpacity] = useShared(sync, "volumeOpacity", 0.45);
-  const [look, setLook] = useShared<LayerLook>(sync, "look", "lines");
-  const [mark, setMark] = useShared<PickMark>(sync, "mark", "fill");
   const [paletteNo, setPaletteNo] = useShared(sync, "paletteNo", 1); // 백자 · 백먹금
   const [spread, setSpread] = useShared(sync, "spread", 0); // 0 = layers together (hands closed), 1 = fully apart
   const wheelSpread = useCallback((dy: number) => setSpread((s) => Math.min(1, Math.max(0, s + dy * 0.0015))), []);
@@ -213,8 +195,6 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   const hands = useHands(handsOn, role === "ipad" ? remoteActions : handActions, cameraId, handAxis);
   const [panelOpen, setPanelOpen] = useState(true); // the left panel can be folded away
   const [calibrated, setCalibrated] = useState("");
-  const [twinMethod, setTwinMethod] = useShared<TwinMethod>(sync, "twinMethod", "price");
-  const [lifeIsLive, setLifeIsLive] = useShared(sync, "lifeIsLive", false); // 생활 on the 살기 side?
   // Which city the screen shows. New York and London are CityMap.tsx; spread, pick and the hands carry over.
   const [city, setCity] = useShared<"seoul" | CityKey>(sync, "city", "seoul");
   const [cityPick, setCityPick] = useShared<number | null>(sync, "cityPick", null);
@@ -434,8 +414,8 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
     { key: "mo:jobs", label: "일자리", side: "buy" },
     { key: "mo:station", label: "역세권", side: "buy" },
     { key: "mo:school", label: "학군", side: "buy" },
-    { key: "mo:life", label: "생활", side: lifeIsLive ? "live" : "buy" },
-  ], [lifeIsLive]);
+    { key: "mo:life", label: "생활", side: LIFE_IS_LIVE ? "live" : "buy" },
+  ], []);
   const ownFit = useMemo(() => {
     if (!fs || !mo || !cellDong || !deals.length) return null;
     const columns = gapFeatures.map((f) => average(cellDong, dongs.length, valuesFor(f.key)).map((a) => a.score));
@@ -473,13 +453,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   const dongName = (k: number) => `${districts.find((g) => g.code === dongs[k].code.slice(0, 5))?.name ?? ""} ${dongs[k].name}`;
   nameOf.current = city !== "seoul" ? () => "" : (k) => (gapMaps.actual.has(k) ? `${dongName(k)} · 집으면 선택` : `${dongName(k)} · 거래 부족`);
   const gapMine = model?.dongs.find((d) => d.dong === gapPick) ?? null;
-  const gapTwin = model && gapMine ? twinOf(model, gapMine.dong, twinMethod) : null;
-  const gapTwins = model && gapMine ? TWIN_METHODS.map(([m]) => twinOf(model, gapMine.dong, m)) : [];
-  const gapMark = (d: { dong: number; actual: number; live: number } | null, twin = false) =>
-    d && centres ? {
-      dong: d.dong, ...centres.dong[d.dong],
-      label: twin ? `${dongs[d.dong].name} ${eok84(d.actual).toFixed(1)}억` : `${dongs[d.dong].name} · 살기 ${eok84(d.live).toFixed(1)}억 + 사기 ${eok84(d.actual - d.live).toFixed(1)}억`,
-    } : null;
+  const gapTwin = model && gapMine ? twinOf(model, gapMine.dong, TWIN) : null; // a 동 this 동's 살기 값 could buy
   // The share of the price that is 살기: of the picked 동, or the Seoul average. The band between the hands shows it.
   const liveShare = gapMine ? gapMine.live / gapMine.actual
     : model?.dongs.length ? model.dongs.reduce((t, d) => t + d.live / d.actual, 0) / model.dongs.length : 0.5;
@@ -515,6 +489,26 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   // Hand recognition, the same in every view (Seoul, New York, London): a button and, when on, the camera bottom right.
   // Camera preview, mirrored like a mirror: the palm centres and, between them, a band that thickens as the
   // hands open: 청 (살기) and gold (사기) in the picked 동's (or the city's average) proportion.
+  // The colour theme: the one setting left on the iPad, folded away bottom left
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const paletteDock = (
+    <div className={styles.paletteDock}>
+      {paletteOpen && (
+        <div className={styles.palettes}>
+          {PALETTES.map((p, k) => (
+            <button key={p.name} className={paletteNo === k ? styles.active : ""} onClick={() => setPaletteNo(k)}>
+              <i style={{ background: p.live }} /><i style={{ background: p.buy }} /><i style={{ background: p.mark }} /><i style={{ background: p.water }} />
+              <span>{p.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <button className={styles.paletteButton} onClick={() => setPaletteOpen(!paletteOpen)}>
+        <i style={{ background: palette.live }} /><i style={{ background: palette.buy }} /> 색 테마 {paletteOpen ? "▾" : "▸"}
+      </button>
+    </div>
+  );
+
   const handsDock = (
     <div className={styles.handsDock}>
       {handsOn && (
@@ -572,10 +566,11 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
     return (
       <>
         <CityMap city={city} role={role} spread={spread} onSpread={setSpread} pick={cityPick} onPick={setCityPick}
-          onCity={chooseCity} control={gapControl} columns={columnStyle} buyLook={buyLook}
-          route={route} onRoute={setRoute} touch={touch} onTouch={setTouch} onOrbit={remoteActions.orbit} cityButtons={cityButtons}
+          onCity={chooseCity} control={gapControl} columns={COLUMNS} buyLook={BUY_LOOK}
+          palette={palette} route={route} onRoute={setRoute} touch={touch} onTouch={setTouch} onOrbit={remoteActions.orbit} cityButtons={cityButtons}
           link={role === "solo" ? undefined : { text: `${role === "screen" ? "스크린" : "아이패드"} · ${sync.status}`, connected: sync.connected }} />
         {role !== "screen" && handsDock}
+        {role !== "screen" && paletteDock}
         <div ref={cursorEl} className={styles.handCursor} style={{ display: "none", color: palette.mark }}><i /><span ref={cursorName} /></div>
       </>
     );
@@ -592,6 +587,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
           onOrbit={remoteActions.orbit} areaName={dongName} label={(k) => dongs[k].name} money={eokText} link={link}
           water={terrain && fs ? { mask: fs.isWater, cols: terrain.cols, rows: terrain.rows, bounds: terrain.bounds } : null} />
         {handsDock}
+        {paletteDock}
       </>
     );
   }
@@ -611,23 +607,11 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
         <Canvas dpr={[1, 2]} camera={{ position: [0, 22, 28], fov: 45 }} style={role === "screen" || framePreview ? SCREEN_FRAME : undefined}>
           <color attach="background" args={["#0b0d10"]} />
           {tab === "gap" ? (
-            cellDong && fsTotal && (gapStyle === "blocks" ? (model && (
+            cellDong && fsTotal && model && (
               <Blocks terrain={terrain} isWater={fs.isWater} cellArea={cellDong} areas={dongs} model={model} money={eokText}
                 spread={spread} onSpread={wheelSpread} palette={palette} picked={gapPick} onPick={pickOne} control={gapControl}
-                groundMap={show.satellite ? satelliteMap : null} areaName={(k) => dongs[k].name} columns={columnStyle} buyLook={buyLook} cells={cells} route={route} />
-            )) : gapStyle === "layers" ? (model && (
-              <Layers terrain={terrain} isWater={fs.isWater} cellArea={cellDong} areas={dongs} model={model} money={eokText}
-                spread={spread} onSpread={wheelSpread} palette={palette} picked={gapPick} onPick={setGapPick} control={gapControl}
-                groundMap={show.satellite ? satelliteMap : null} place="현실 서울" areaName={(k) => dongs[k].name} />
-            )) : (
-              <Gap terrain={terrain} isWater={fs.isWater} cellDong={cellDong} districts={districts} dongs={dongs} hyeol={fs.spot}
-                live={gapMaps.live} actual={gapMaps.actual} base={layerBase} style={gapStyle} shape={postShape} look={look} mark={mark} liveFill={liveFill} hyeolLine={hyeolLine} volumeOpacity={volumeOpacity} spread={spread} palette={palette} onSpread={wheelSpread} control={gapControl}
-                picked={gapMark(gapMine)} twin={gapMark(gapTwin, true)}
-                onPickCell={(col, row) => {
-                  const k = cellDong[Math.min(terrain.rows - 1, Math.max(0, row)) * terrain.cols + Math.min(terrain.cols - 1, Math.max(0, col))];
-                  setGapPick(k >= 0 && gapMaps.actual.has(k) ? k : null);
-                }} />
-            ))
+                groundMap={show.satellite ? satelliteMap : null} areaName={(k) => dongs[k].name} columns={COLUMNS} buyLook={BUY_LOOK} cells={cells} route={route} />
+            )
           ) : exploded ? (
             <Exploded terrain={terrain} sheets={sheets} onHoverChange={setHoverSheet}
               onPick={(k) => { setLayer(k); setExploded(false); }} />
@@ -659,7 +643,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
         const buy = actual - live, s = Math.min(1, Math.max(0, spread));
         return (
           <div style={{ ...(role === "screen" || framePreview ? SCREEN_FRAME : { position: "absolute", inset: 0 }), pointerEvents: "none" }}>
-            {route && gapStyle === "blocks" && (
+            {route && (
               <div className={styles.sectionScreen}>
                 <Section route={route} model={m} money={eokText} areaName={(k) => dongs[k].name} palette={palette} big />
               </div>
@@ -699,116 +683,16 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
           <>
             <p className={styles.small}>
               이 가격 중 얼마가 &lsquo;살기&rsquo; 위한 값이고, 얼마가 &lsquo;사기&rsquo; 위한 값인가?
-              {gapStyle === "blocks" ? (
-                <> 손을 모으면 서울 땅만 보여요. 벌리면 동마다 아래 흰 블록(살기 값)과 위 금색 블록(사기 값)이 솟아요. 블록 높이 = 금액이라,
-                  다 벌리면 실제 비율에서 멈춰요. 동을 고르면 그 동의 기둥이 항목별 조각으로 쪼개져 오른쪽에 늘어서요.</>
-              ) : (
-                <> 닫혀 있을 땐 서울 위에 동마다 실거래가 기둥(청 = 살기, 금 = 사기)이 서 있어요. 휠이나 두 손으로 벌리면 그 값을 이루는
-                  판들이 한 장씩 떠올라요. 동을 누르면 판마다 그 동의 금액이 보여요.</>
-              )}
+              <> 손을 모으면 서울 땅만 보여요. 벌리면 동마다 땅 색(살기 값) 위에 금색(사기 값) 기둥이 솟아요. 높이 = 금액이라,
+                다 벌리면 실제 비율에서 멈춰요. 동을 고르면 그 동의 기둥이 항목별 조각으로 쌓여요.</>
               {" "}(확대: ctrl + 휠, 트랙패드는 두 손가락 벌리기)
             </p>
             {!model && <p className={styles.small}>{status || "실거래·현대 데이터를 기다리는 중…"}</p>}
 
-            <h2>Tweak · 간극 표현</h2>
-            <div className={styles.tabs}>
-              {GAP_STYLES.map(([k, label]) => (
-                <button key={k} className={gapStyle === k ? styles.active : ""} onClick={() => setGapStyle(k)}>{label}</button>
-              ))}
-            </div>
-            {gapStyle === "blocks" && (
-              <>
-                <h2>Tweak · 기둥 방식</h2>
-                <div className={styles.tabs}>
-                  {COLUMN_STYLES.map(([k, label]) => (
-                    <button key={k} className={columnStyle === k ? styles.active : ""} onClick={() => setColumnStyle(k)}>{label}</button>
-                  ))}
-                </div>
-                <p className={styles.small}>{COLUMN_STYLES.find(([k]) => k === columnStyle)?.[2]}</p>
-                <h2>Tweak · 사기 표현</h2>
-                <div className={styles.tabs}>
-                  <button className={buyLook === "glass" ? styles.active : ""} onClick={() => setBuyLook("glass")}>유리 (반투명)</button>
-                  <button className={buyLook === "solid" ? styles.active : ""} onClick={() => setBuyLook("solid")}>금 (불투명)</button>
-                </div>
-              </>
-            )}
-            {gapStyle === "columns" && (
-              <div className={styles.tabs}>
-                {POST_SHAPES.map(([k, label]) => (
-                  <button key={k} className={postShape === k ? styles.active : ""} onClick={() => setPostShape(k)}>{label}</button>
-                ))}
-              </div>
-            )}
-            {/* These change the 볼륨 and 기둥 views only (Gap.tsx); the block view and the 분해도 have none of them. */}
-            {(gapStyle === "volume" || gapStyle === "columns") && (
-              <>
-              <h2>Tweak · 레이어 높이</h2>
-              <div className={styles.tabs}>
-                {LAYER_BASES.map(([k, label]) => (
-                  <button key={k} className={layerBase === k ? styles.active : ""} onClick={() => setLayerBase(k)}>{label}</button>
-                ))}
-              </div>
-              <p className={styles.small}>
-                땅 위에 쌓기: 살기 층이 그 동의 땅에서 살기 값만큼, 실거래가 층이 다시 사기 값만큼 위에 떠요. 산 위의 동은 층도 높아요.
-                값 높이: 두 층이 땅 높이와 상관없이 값 그 자체의 높이에 떠요. 금색 간격(사기 값)은 두 방식 모두 같아요.
-              </p>
-              <h2>Tweak · 살기 볼륨 (현실 ↔ 살기 값)</h2>
-              <div className={styles.tabs}>
-                {LIVE_FILLS.map(([k, label]) => (
-                  <button key={k} className={liveFill === k ? styles.active : ""} onClick={() => setLiveFill(k)}>{label}</button>
-                ))}
-              </div>
-              <label className={styles.slider}>
-                <span>볼륨 투명도</span>
-                <input type="range" min={0.15} max={0.9} step={0.05} value={volumeOpacity} onChange={(e) => setVolumeOpacity(Number(e.target.value))} />
-                <b>{Math.round(volumeOpacity * 100)}</b>
-              </label>
-              <h2>Tweak · 정혈 라인 (손을 모았을 때)</h2>
-              <div className={styles.tabs}>
-                {HYEOL_LINES.map(([k, label]) => (
-                  <button key={k} className={hyeolLine === k ? styles.active : ""} onClick={() => setHyeolLine(k)}>{label}</button>
-                ))}
-              </div>
-              <h2>Tweak · 레이어 표현</h2>
-              <div className={styles.tabs}>
-                {LOOKS.map(([k, label]) => (
-                  <button key={k} className={look === k ? styles.active : ""} onClick={() => setLook(k)}>{label}</button>
-                ))}
-              </div>
-              <h2>Tweak · 고른 동 표시</h2>
-              <div className={styles.tabs}>
-                {MARKS.map(([k, label]) => (
-                  <button key={k} className={mark === k ? styles.active : ""} onClick={() => setMark(k)}>{label}</button>
-                ))}
-              </div>
-              </>
-            )}
             <label className={styles.slider}>
               <span>벌리기 (손 벌림)</span>
               <input type="range" min={0} max={1} step={0.01} value={spread} onChange={(e) => setSpread(Number(e.target.value))} />
               <b>{Math.round(spread * 100)}</b>
-            </label>
-
-            <h2>Tweak · 색</h2>
-            <div className={styles.palettes}>
-              {PALETTES.map((p, k) => (
-                <button key={p.name} className={paletteNo === k ? styles.active : ""} onClick={() => setPaletteNo(k)}>
-                  <i style={{ background: p.live }} /><i style={{ background: p.buy }} /><i style={{ background: p.mark }} /><i style={{ background: p.water }} />
-                  <span>{p.name}</span>
-                </button>
-              ))}
-            </div>
-
-            <h2>Tweak · 쌍둥이 동네</h2>
-            {TWIN_METHODS.map(([k, label, help]) => (
-              <label key={k} className={styles.toggle} title={help}>
-                <input type="radio" checked={twinMethod === k} onChange={() => setTwinMethod(k)} /> {label}
-              </label>
-            ))}
-
-            <h2>Tweak · 생활 인프라는 어느 쪽?</h2>
-            <label className={styles.toggle}>
-              <input type="checkbox" checked={lifeIsLive} onChange={(e) => setLifeIsLive(e.target.checked)} /> 생활(병원·마트)을 살기에 넣기
             </label>
 
             {gapMine && (
@@ -824,11 +708,11 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
                 <p className={styles.small}>
                   살기 {Math.round((gapMine.live / gapMine.actual) * 100)}% · 사기 {Math.round((gapMine.buy / gapMine.actual) * 100)}% · 거래 {gapMine.deals}건
                 </p>
-                {gapTwins.map((t, j) => t && (
-                  <p key={j} className={styles.small}>
-                    <b>{TWIN_METHODS[j][1]}</b>: {dongName(t.dong)} · 실제 {eok84(t.actual).toFixed(1)}억 (살기 {Math.round((t.live / t.actual) * 100)}%)
+                {gapTwin && (
+                  <p className={styles.small}>
+                    <b>살기 값에 살 수 있는 동네</b>: {dongName(gapTwin.dong)} · 실제 {eok84(gapTwin.actual).toFixed(1)}억 (살기 {Math.round((gapTwin.live / gapTwin.actual) * 100)}%)
                   </p>
-                ))}
+                )}
               </>
             )}
 
@@ -970,7 +854,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
                 <h2>살기 값은 어떻게?</h2>
                 <ol>
                   <li>서울 실거래 {model.deals}건으로, 집값을 그 집이 가진 조건들의 값으로 나눠요 (헤도닉 가격 모델).</li>
-                  <li>살기 값 = 땅(풍수 다섯 기준·한강·남향)은 그대로, 일자리·역세권·학군·생활만 서울의 평범한 동 수준으로 낮춘 값.</li>
+                  <li>살기 값 = 땅(풍수 다섯 기준·한강·남향)과 생활(병원·마트)도 그대로, 일자리·역세권·학군만 서울의 평범한 동 수준으로 낮춘 값.</li>
                   <li>사기 값 = 실거래가 − 살기 값.</li>
                 </ol>
                 <h2>{gapMine ? dongName(gapMine.dong) : "서울 평균"} · 84㎡</h2>
@@ -1070,6 +954,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
       </>)}
 
       {role !== "screen" && handsDock}
+      {role !== "screen" && paletteDock}
 
       {/* The hand cursor (one hand): moved by handActions.cursor (on the screen, from the iPad's camera). */}
       <div ref={cursorEl} className={styles.handCursor} style={{ display: "none", color: palette.mark }}>
@@ -1080,7 +965,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
       <div className={styles.legend}>
         {tab === "gap" ? (
           <>
-            <em><b className={styles.water} style={{ background: gapStyle === "blocks" ? palette.live : palette.blue }} /> 살기 값</em>
+            <em><b className={styles.water} style={{ background: palette.live }} /> 살기 값</em>
             <em><b className={styles.water} style={{ background: palette.buy }} /> 사기 값</em>
             <em><b className={styles.water} style={{ background: palette.mark }} /> 고른 동 · 쌍둥이</em>
           </>
