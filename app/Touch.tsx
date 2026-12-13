@@ -369,7 +369,7 @@ export function Section({ route, model, money, areaName, palette, big = false }:
 }
 
 // The whole iPad in touch mode: the map fills it; what was picked floats over it on the right, see-through.
-export function TouchPanel({ title, top, areas, model, palette, picked, route, spread, onPick, onRoute, onOrbit, onZoom, onPan, areaName, label, money, link, water }: {
+export function TouchPanel({ title, top, areas, model, palette, picked, route, spread, onPick, onRoute, onOrbit, onZoom, onPan, areaName, label, money, link, water, marks }: {
   title: string;
   top: React.ReactNode; // the city switcher
   areas: District[];
@@ -388,6 +388,8 @@ export function TouchPanel({ title, top, areas, model, palette, picked, route, s
   money: (x: number) => string;
   link?: React.ReactNode;
   water?: Water | null;
+  // Presentation mode (Help.tsx): the numbered circles, and the twin line under the bars
+  marks?: Partial<Record<"actual" | "live" | "other" | "spread" | "hint" | "twin", React.ReactNode>>;
 }) {
   const short = label ?? areaName;
   const mine = model?.dongs.find((d) => d.dong === picked) ?? null;
@@ -401,15 +403,15 @@ export function TouchPanel({ title, top, areas, model, palette, picked, route, s
       <div className={styles.touchTop}>{top}</div>
       <div className={styles.touchFoot}>
         <p className={styles.touchHint}>
-          <b>톡</b> 동네 하나 · <b>쓱 긋기</b> 지나간 동네 모두 · <b>두 손가락</b> 돌리기 · 기울이기 · 오므려 크기 · <b>세 손가락</b> 옮기기
+          {marks?.hint}<b>톡</b> 동네 하나 · <b>쓱 긋기</b> 지나간 동네 모두 · <b>두 손가락</b> 돌리기 · 기울이기 · 오므려 크기 · <b>세 손가락</b> 옮기기
         </p>
         <div className={styles.touchSpread}>
-          기둥: 카메라 앞에서 두 손을 벌려요 <span><i style={{ width: `${spread * 100}%`, background: palette.buy }} /></span>
+          {marks?.spread}기둥: 카메라 앞에서 두 손을 벌려요 <span><i style={{ width: `${spread * 100}%`, background: palette.buy }} /></span>
         </div>
         {link}
       </div>
       <aside className={styles.touchSide}>
-        <h1>{title}</h1>
+        <h1>{title}{route && marks?.actual}</h1>
         {!model ? (
           <p className={styles.small}>실거래 모델을 기다리는 중…</p>
         ) : route ? (
@@ -420,7 +422,9 @@ export function TouchPanel({ title, top, areas, model, palette, picked, route, s
         ) : (
           <>
             <h2>{mine ? areaName(mine.dong) : "평균"}</h2>
-            <Breakdown model={model} area={picked} money={money} palette={palette} className={styles.partBars} />
+            <Breakdown model={model} area={picked} money={money} palette={palette} className={styles.partBars}
+              marks={marks && { actual: marks.actual, live: marks.live, other: marks.other }} />
+            {marks?.twin}
             {mine && <button className={styles.explode} onClick={() => onPick(null)}>선택 지우기</button>}
             {!mine && <p className={styles.small}>지도에서 동네를 톡 누르거나, 손가락으로 쓱 그어 보세요. 진할수록 값에서 사기 몫이 커요.</p>}
           </>

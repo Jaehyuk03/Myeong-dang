@@ -1,0 +1,158 @@
+/* Presentation mode (Help.tsx): numbered circles on the iPad, "?" on the screen, the note and the card */
+
+/* The round on/off button sits with the other round buttons (page.module.css .roundButton) */
+.toggle svg {
+  display: block;
+}
+
+/* A small circle beside an element */
+.dot {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0 5px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1.5px solid #ff4a3d;
+  background: rgba(10, 12, 16, 0.85);
+  color: #ff4a3d;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: middle;
+  cursor: pointer;
+  pointer-events: auto;
+  animation: appear 0.3s ease-out;
+}
+
+.dot.open {
+  background: #ff4a3d;
+  color: #fff;
+  box-shadow: 0 0 0 6px rgba(255, 74, 61, 0.25);
+}
+
+@keyframes appear {
+  from { transform: scale(0.3); opacity: 0; }
+}
+
+/* The number in the note's and the card's heading */
+.no {
+  display: inline-grid;
+  place-items: center;
+  width: 1.5em;
+  height: 1.5em;
+  margin-right: 0.5em;
+  border-radius: 50%;
+  background: #ff4a3d;
+  color: #fff;
+  font-size: 0.8em;
+  font-weight: 700;
+}
+
+/* The iPad: the presenter's note, over the map on the left */
+.note {
+  position: absolute;
+  top: 96px;
+  left: 16px;
+  z-index: 40;
+  width: min(430px, 40vw);
+  max-height: calc(100% - 200px);
+  overflow-y: auto;
+  padding: 14px 18px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 74, 61, 0.5);
+  background: rgba(10, 12, 16, 0.92);
+  font-size: 14px;
+  line-height: 1.55;
+  animation: appear 0.25s ease-out;
+}
+
+.note header {
+  display: flex;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.note h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 18px;
+}
+
+.note header button {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 24px;
+  opacity: 0.6;
+}
+
+.note p,
+.note ul {
+  margin: 8px 0;
+}
+
+.note ul {
+  padding-left: 1.1em;
+}
+
+.note li {
+  margin: 4px 0;
+}
+
+/* The screen: the short card, on the left, clear of the map in the middle */
+.card {
+  position: absolute;
+  top: 22%;
+  left: 2.5%;
+  width: 27%;
+  padding: 1em 1.3em;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 74, 61, 0.5);
+  background: rgba(10, 12, 16, 0.88);
+  font-size: clamp(13px, 1.05vw, 22px);
+  line-height: 1.5;
+  animation: slide 0.4s ease-out;
+}
+
+@keyframes slide {
+  from { transform: translateX(-20px); opacity: 0; }
+}
+
+.card h2 {
+  display: flex;
+  align-items: center;
+  margin: 0 0 0.4em;
+  font-size: 1.35em;
+}
+
+.card p {
+  margin: 0.45em 0;
+}
+
+.big {
+  font-size: 1.25em;
+}
+
+.example {
+  padding: 0.35em 0.6em;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.dim {
+  font-size: 0.75em;
+  opacity: 0.6;
+}
+
+/* The element an open card is about, made bigger on the screen (the formula line) */
+.focus {
+  transform: translateX(-50%) scale(1.18) !important;
+  box-shadow: 0 0 0 2px #ff4a3d;
+  transition: transform 0.4s ease-out;
+}

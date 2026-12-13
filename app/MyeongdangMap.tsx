@@ -20,6 +20,8 @@ import { CRITERIA, computeScores, totalScore, type CriterionKey, type Scores, ty
 import { districtOfCells, loadDistricts, loadDongs, loadStreetMap, type District } from "./modern";
 import { COLOR_STOPS, COMPARE_KEY, paint, paintCompare, Scene, type Show, type Spot } from "./Scene";
 import { cellToLatLon, latLonToCell, loadTerrain, type Terrain } from "./terrain";
+import { HelpCard, HelpDot, HelpNote, HelpToggle, type Facts, type HelpId } from "./Help";
+import helpStyles from "./help.module.css";
 import styles from "./page.module.css";
 
 // 명당 지도: Seoul scored twice — by the five 풍수 criteria (terrain) and by five modern, capital
@@ -212,6 +214,9 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   const [gapPick, setGapPick] = useShared<number | null>(sync, "gapPick", null); // picked 동 in the 살기 · 사기 view
   // A line drawn on the iPad's touch map: every area it crosses (Touch.tsx). One pick or one line, never both.
   const [route, setRoute] = useShared<Route | null>(sync, "route", null);
+  // Presentation mode (Help.tsx): on/off, and which item is open. The iPad drives it; the screen follows.
+  const [help, setHelp] = useShared(sync, "help", false);
+  const [helpOpen, setHelpOpen] = useShared<HelpId | null>(sync, "helpOpen", null);
   const chooseCity = (c: "seoul" | CityKey) => { setCity(c); setCityPick(null); setRoute(null); };
   const pickOne = (k: number | null) => { setRoute(null); setGapPick(k); };
   const [touch, setTouch] = useState(true); // the iPad: the map to touch (true) or the panels and tweaks (false)
@@ -517,6 +522,43 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   const weights = system === "풍수" ? CRITERIA : MODERN;
   const tab = layer === "compare" ? "compare" : layer.slice(0, 3);
 
+  // ---- Presentation mode: open an item, and move the screen to what it is about ----
+  // Every item shows the pillars fully open (the numbers fill up with the spread). The words: the formula line grows.
+  // The 3D object and the places that cannot be picked: the whole city. How it is counted, the twin and the
+  // unexplained part: one 동's tower (the one picked, or else Seoul's dearest as an example).
+  const openHelp = (id: HelpId) => {
+    if (helpOpen === id) { setHelpOpen(null); return; }
+    setHelpOpen(id);
+    setSpread(1);
+    if (id === "object" || id === "blank") pickOne(null);
+    else if (id !== "words" && gapPick == null && model?.dongs.length) {
+      pickOne(model.dongs.reduce((a, b) => (b.actual > a.actual ? b : a)).dong);
+    }
+  };
+  const toggleHelp = () => { setHelp(!help); setHelpOpen(null); };
+  useEffect(() => { if (role !== "ipad" && helpOpen) sound.play("pick"); }, [helpOpen, role]);
+  const facts: Facts | null = model ? (() => {
+    const all = model.dongs, d = gapMine;
+    const avg = (f: (x: (typeof all)[number]) => number) => all.reduce((t, x) => t + f(x), 0) / (all.length || 1);
+    const v = (f: (x: (typeof all)[number]) => number) => (d ? f(d) : avg(f));
+    const actual = v((x) => x.actual), live = v((x) => x.live), other = v((x) => x.other);
+    const signed = (x: number) => (x >= 0 ? `+${eokText(x)}` : `−${eokText(-x)}`);
+    return {
+      name: d ? dongName(d.dong) : "서울 평균",
+      actual: eokText(actual), live: eokText(live), buy: eokText(actual - live), other: signed(other),
+      buyShare: Math.round(((actual - live) / actual) * 100), otherShare: Math.round((other / actual) * 100),
+      twin: d && gapTwin ? { name: dongName(gapTwin.dong), actual: eokText(gapTwin.actual), share: Math.round((gapTwin.buy / gapTwin.actual) * 100) } : null,
+      deals: model.deals, r2: Math.round(model.r2 * 100), dongs: dongs.length, priced: all.length,
+      strongest: model.coefficients.filter((c) => c.side !== "집").sort((a, b) => Math.abs(b.percent) - Math.abs(a.percent)).slice(0, 5)
+        .map((c) => `${c.label} ${c.percent >= 0 ? "+" : "−"}${Math.abs(Math.round(c.percent))}%`).join(", "),
+      palette,
+    };
+  })() : null;
+  const helpHere = help && city === "seoul" && !!facts; // New York and London have no presentation mode
+  const dot = (id: HelpId, style?: React.CSSProperties) => helpHere && (
+    <HelpDot id={id} open={helpOpen === id} onOpen={openHelp} shape={role === "ipad" ? "number" : "question"} style={style} />
+  );
+
 
   // Hand recognition, the same in every view (Seoul, New York, London): a button and, when on, the camera bottom right.
   // Camera preview, mirrored like a mirror: the palm centres and, between them, a band that thickens as the
@@ -587,6 +629,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
           <i className={styles.themeIcon} style={{ background: `linear-gradient(90deg, ${palette.live} 50%, ${palette.buy} 50%)` }} />
         </button>
         <button className={`${styles.roundButton} ${handsOn ? styles.active : ""}`} onClick={() => setHandsOn(!handsOn)} aria-label={handsOn ? "손 인식 끄기" : "손 인식 켜기"}>✋</button>
+        {city === "seoul" && <HelpToggle on={help} onToggle={toggleHelp} className={styles.roundButton} />}
       </div>
     </div>
   );
@@ -615,7 +658,16 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
         <TouchPanel title="명당 · 서울" top={cityPicker} areas={dongs} model={model} palette={palette}
           picked={gapPick} route={route} spread={spread} onPick={setGapPick} onRoute={setRoute}
           onOrbit={remoteActions.orbit} onZoom={remoteActions.zoom} onPan={panRemote} areaName={dongName} label={(k) => dongs[k]?.name ?? ""} money={eokText} link={link}
-          water={terrain && fs ? { mask: fs.isWater, cols: terrain.cols, rows: terrain.rows, bounds: terrain.bounds } : null} />
+          water={terrain && fs ? { mask: fs.isWater, cols: terrain.cols, rows: terrain.rows, bounds: terrain.bounds } : null}
+          marks={helpHere ? {
+            actual: dot("words"), spread: dot("object"), live: dot("method"), other: dot("other"), hint: dot("blank"),
+            twin: (
+              <p className={styles.small}>
+                {dot("twin")}쌍둥이 동{facts?.twin ? ` · ${facts.twin.name} ${facts.twin.actual}` : " · 동을 고르면 보여요"}
+              </p>
+            ),
+          } : undefined} />
+        {helpHere && helpOpen && facts && <HelpNote id={helpOpen} facts={facts} onClose={() => setHelpOpen(null)} />}
         {handsDock}
       </>
     );
@@ -677,11 +729,18 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
                 <Section route={route} model={m} money={eokText} areaName={(k) => dongs[k].name} palette={palette} big />
               </div>
             )}
-            <p className={styles.formula}>
+            <p className={`${styles.formula} ${helpHere && helpOpen === "words" ? helpStyles.focus : ""}`}>
               <span>{along ? `그은 선 · 동 ${along.count}곳 평균` : gapMine ? dongName(gapMine.dong) : "서울 평균"} · 84㎡</span>
-              실거래가 <b>{eokText(actual * s)}</b> − <span style={{ color: palette.live }}>살기 값 <b>{eokText(live * s)}</b></span>
+              실거래가 <b>{eokText(actual * s)}</b> − <span style={{ color: palette.live }}>살기 값 <b>{eokText(live * s)}</b>{dot("twin")}</span>
               {" = "}<span style={{ color: palette.buy }}>사기 값 <b>{eokText(buy * s)}</b> ({Math.round((buy / actual) * 100 * s)}%)</span>
+              {dot("words")}
             </p>
+            {/* Where the 3D things are: the city, a tower's 살기 parts (left of the middle), its top (the unexplained part) */}
+            {dot("object", { position: "absolute", left: "30%", top: "72%" })}
+            {dot("method", { position: "absolute", left: "44%", top: "64%" })}
+            {dot("other", { position: "absolute", left: "55%", top: "22%" })}
+            {dot("blank", { position: "absolute", left: "76%", top: "82%" })}
+            {helpHere && helpOpen && facts && <HelpCard id={helpOpen} facts={facts} />}
           </div>
         );
       })(model)}

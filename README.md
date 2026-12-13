@@ -40,6 +40,24 @@ Open http://localhost:3000 (the laptop alone: map and panels together). The firs
 - 아이패드나 스크린을 새로고침해도, 이미 켜져 있는 쪽의 설정(탭, 벌림, 고른 동 등)을 그대로 이어받아요.
 - 손 제스처는 아이패드 카메라로 읽고, 스크린의 지도가 움직여요. 한 손 커서와 집기 선택은 스크린 화면 기준이에요.
 
+### 발표 모드 (`app/Help.tsx`)
+- 아이패드 오른쪽 아래 둥근 **?** 버튼으로 켜고 꺼요. 켜지면 빨간 ?, 꺼지면 회색 ?에 사선(/)이 그어져요. 서울에서만 보여요.
+- 켜면 설명할 요소 옆에 작은 원이 떠요. 아이패드에는 발표 순서 번호(1~6), 스크린에는 ?가 표시돼요.
+  1. 살기 값 · 사기 값
+  2. 스크린과 3D 오브젝트
+  3. 어떻게 계산했나
+  4. 쌍둥이 동
+  5. 설명 안 되는 몫
+  6. 선택 안 되는 곳
+- 번호를 누르면 아이패드에는 발표자 노트(자세한 설명)가, 스크린 왼쪽에는 짧은 카드가 떠요.
+- 동시에 스크린이 해당 요소로 움직여요.
+  - 1번: 공식 줄이 커져요.
+  - 2번, 6번: 서울 전체가 보여요.
+  - 3·4·5번: 고른 동의 탑이 보여요. 고른 동이 없으면 서울에서 가장 비싼 동을 예로 골라요.
+- 카드를 열면 기둥이 끝까지 솟아요. 카드의 숫자는 지금 모델 값으로 채워져요.
+- 문장은 `HELP` 목록에서 고쳐요. `card`는 스크린 카드, `note`는 아이패드 노트예요.
+- ? 버튼을 끄면 원과 카드만 사라지고 화면은 그대로 이어져요.
+
 ## How it works
 - `app/fengshui.ts`: 간룡 · 장풍 · 득수 · 정혈 · 좌향 from elevation (`app/terrain.ts`, AWS Terrarium tiles).
 - `app/api/myeongdang/route.ts` calls the APIs live: subway stations and apartment sales (서울 열린데이터광장 `subwayStationMaster`, `tbLnOpendataRtmsV`), academies, hospitals, clinics, marts (소상공인 상가(상권)정보). Places are kept in server memory for an hour; sales are fetched fresh every call.
