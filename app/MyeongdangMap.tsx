@@ -114,9 +114,9 @@ function spearman(a: number[], b: number[]) {
 
 // The cities, in the order of the city switcher (Seoul in the middle), and each one's colours (palettes.ts)
 // [city, name, a line about it]
-const CITY_NAMES: ["seoul" | CityKey, string, string][] = [["nyc", "뉴욕", "NEW YORK · 미국"], ["seoul", "서울", "SEOUL · 한국"], ["daejeon", "대전", "DAEJEON · 한국"], ["london", "런던", "LONDON · 영국"]];
-const CITY_NAMES_EN: ["seoul" | CityKey, string, string][] = [["nyc", "New York", "NEW YORK · USA"], ["seoul", "Seoul", "SEOUL · KOREA"], ["daejeon", "Daejeon", "DAEJEON · KOREA"], ["london", "London", "LONDON · UK"]];
-const CITY_PALETTE: Record<"seoul" | CityKey, number> = { seoul: 0, nyc: 5, london: 6, daejeon: 7 }; // Seoul: one of SEOUL_PALETTES; the others fixed
+const CITY_NAMES: ["seoul" | CityKey, string, string][] = [["nyc", "뉴욕", "NEW YORK · 미국"], ["seoul", "서울", "SEOUL · 한국"], ["london", "런던", "LONDON · 영국"]];
+const CITY_NAMES_EN: ["seoul" | CityKey, string, string][] = [["nyc", "New York", "NEW YORK · USA"], ["seoul", "Seoul", "SEOUL · KOREA"], ["london", "London", "LONDON · UK"]];
+const CITY_PALETTE: Record<"seoul" | CityKey, number> = { seoul: 0, nyc: 5, london: 6 }; // Seoul: one of SEOUL_PALETTES; the others fixed
 
 const money = (manwon: number) => (manwon >= 10000 ? `${(manwon / 10000).toFixed(1)}억` : `${manwon.toLocaleString()}만`);
 
@@ -499,9 +499,6 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   const dear = (dong: number) => (city === "seoul" ? dearness.get(dong) ?? 0.5 : 0.5);
   useEffect(() => { if (role !== "ipad" && gapPick != null) sound.pick(dear(gapPick)); }, [gapPick, role]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (role !== "ipad" && cityPick != null) sound.pick(0.5); }, [cityPick, role]);
-  // Another city: a short flight (not when the page opens)
-  const firstCity = useRef(true);
-  useEffect(() => { if (firstCity.current) { firstCity.current = false; return; } if (role !== "ipad") sound.fly(); }, [city]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (role !== "ipad" && route) sound.line(route.runs.map((r) => dear(r.dong))); }, [route, role]); // eslint-disable-line react-hooks/exhaustive-deps
   // Each 100 m cell's own 살기 값 and price (cellValues in price.ts), for the finer pillar styles
   const cells = useMemo(() => {
@@ -801,7 +798,6 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
           <button className={styles.active}>서울</button>
           <button onClick={() => chooseCity("nyc")}>뉴욕</button>
           <button onClick={() => chooseCity("london")}>런던</button>
-          <button onClick={() => chooseCity("daejeon")}>대전</button>
         </div>
         {role === "solo" && (
           <label className={styles.toggle}>
