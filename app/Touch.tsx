@@ -357,7 +357,10 @@ export function Section({ route, model, money, areaName, palette, big = false, l
   // Each area once, where the path first enters it (areas without a price are left out)
   const order = [...new Set(route.runs.map((r) => r.dong))].filter((k) => byArea.has(k));
   const top = Math.max(1, ...route.runs.map((r) => byArea.get(r.dong)?.actual ?? 0));
-  const W = 1000, H = big ? 460 : 380, base = H - 120, tall = base - 40;
+  // The screen (big) draws it wide and low; the iPad's panel is narrower, so there it is drawn narrower and taller,
+  // which makes the bars and words larger in the same panel
+  const W = big ? 1000 : 600, H = big ? 460 : 560, base = H - (big ? 120 : 150), tall = base - 40;
+  const font = big ? 1 : 1.3, left = big ? 140 : 120;
   const sum = routeSummary(route, model);
   return (
     <div className={styles.section}>
@@ -372,9 +375,9 @@ export function Section({ route, model, money, areaName, palette, big = false, l
         </p>
       )}
       {/* Room on the left for the first slanted names */}
-      <svg viewBox={`-140 0 ${W + 180} ${H}`}>
+      <svg viewBox={`${-left} 0 ${W + left + 40} ${H}`} style={{ aspectRatio: `${W + left + 40} / ${H}` }}>
         {order.map((k, j) => {
-          const d = byArea.get(k)!, slot = W / order.length, w = Math.min(44, slot * 0.4), cx = slot * (j + 0.5);
+          const d = byArea.get(k)!, slot = W / order.length, w = Math.min(big ? 44 : 64, slot * (big ? 0.4 : 0.5)), cx = slot * (j + 0.5);
           const hl = (d.live / top) * tall, hb = (d.buy / top) * tall;
           // A long line crosses many areas: then only every few get a name
           const named = order.length <= 16 || j % Math.ceil(order.length / 16) === 0;
@@ -382,9 +385,9 @@ export function Section({ route, model, money, areaName, palette, big = false, l
             <g key={k}>
               <rect x={cx - w / 2} y={base - hl} width={w} height={hl} fill={palette.live} />
               <rect x={cx - w / 2} y={base - hl - hb - 3} width={w} height={hb} fill={palette.buy} />
-              {slot > 60 && <text x={cx} y={base - hl - hb - 12} fill={palette.ink} fontSize={24} textAnchor="middle">{money(d.actual)}</text>}
+              {slot > 60 && <text x={cx} y={base - hl - hb - 12} fill={palette.ink} fontSize={24 * font} textAnchor="middle">{money(d.actual)}</text>}
               {/* The name under the bar, slanted so neighbours do not overlap */}
-              {named && <text transform={`translate(${cx} ${base + 14}) rotate(-40)`} fill={palette.ink} fontSize={22} textAnchor="end" dominantBaseline="middle">{areaName(k)}</text>}
+              {named && <text transform={`translate(${cx} ${base + 14}) rotate(-40)`} fill={palette.ink} fontSize={22 * font} textAnchor="end" dominantBaseline="middle">{areaName(k)}</text>}
             </g>
           );
         })}
@@ -395,7 +398,7 @@ export function Section({ route, model, money, areaName, palette, big = false, l
 }
 
 // The whole iPad in touch mode: the map fills it; what was picked floats over it on the right, see-through.
-export function TouchPanel({ title, top, areas, model, palette, picked, route, spread, onSpread, onPick, onRoute, onPose, areaName, label, money, link, water, marks, lang = "ko" }: {
+export function TouchPanel({ title, top, areas, model, palette, picked, route, spread, onSpread, hands, onPick, onRoute, onPose, areaName, label, money, link, water, marks, lang = "ko" }: {
   title: string;
   top: React.ReactNode; // the city switcher
   areas: District[];
@@ -405,6 +408,7 @@ export function TouchPanel({ title, top, areas, model, palette, picked, route, s
   route: Route | null;
   spread: number; // the pillars: the slider at the bottom, or two open hands in front of the camera
   onSpread: (spread: number) => void;
+  hands?: React.ReactNode; // the ✋ button (hand tracking), at the end of the slider
   onPick: (area: number | null) => void;
   onRoute: (route: Route | null) => void;
   onPose: (pose: Pose) => void;
@@ -437,12 +441,13 @@ export function TouchPanel({ title, top, areas, model, palette, picked, route, s
           )}
         </p>
         {/* The pillars: anyone can slide them up and down (or lift both palms up in front of the camera, and press them down to lower) */}
-        <label className={styles.touchSpread}>
+        <div className={styles.touchSpread}>
           {marks?.spread}<b>{en ? "Pillars" : "기둥"}</b>
-          <input type="range" min={0} max={1} step={0.01} value={spread} onChange={(e) => onSpread(+e.target.value)}
+          <input type="range" min={0} max={1} step={0.01} value={spread} onChange={(e) => onSpread(+e.target.value)} aria-label={en ? "Pillars" : "기둥"}
             style={{ accentColor: palette.buy, ["--fill" as string]: `${spread * 100}%`, ["--tone" as string]: palette.buy }} />
           <span>{en ? "or lift both palms up, press down to lower" : "또는 두 손바닥을 위로 들어 올려요 · 뒤집어 내리면 내려가요"}</span>
-        </label>
+          {hands}
+        </div>
         {link}
       </div>
       <aside className={styles.touchSide}>

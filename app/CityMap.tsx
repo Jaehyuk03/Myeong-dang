@@ -92,7 +92,7 @@ export const SCREEN_FRAME: React.CSSProperties = {
   width: "min(100vw, calc(100vh * 1920 / 602))", height: "auto", aspectRatio: "1920 / 602",
 };
 
-export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, onSpread, pick: sharedPick, onPick, onCity, control, link, columns, buyLook, palette = PALETTES[1], route = null, onRoute, touch = false, onTouch, onPose, pose, cityButtons, cityPicker, lang = "ko" }: {
+export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, onSpread, pick: sharedPick, onPick, onCity, control, link, columns, buyLook, palette = PALETTES[1], route = null, onRoute, touch = false, onTouch, onPose, pose, cityButtons, cityPicker, handsButton, lang = "ko" }: {
   city: CityKey;
   role?: Role;
   spread?: number;
@@ -110,6 +110,7 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
   touch?: boolean; // the iPad: the map to touch instead of the panels
   onTouch?: (touch: boolean) => void;
   onPose?: (pose: Pose) => void; // iPad: the touch map's pose, to the screen
+  handsButton?: React.ReactNode; // iPad: the ✋ button, beside the pillar slider
   pose?: React.MutableRefObject<Pose | null>; // screen: the iPad's last pose, which sets the view
   cityButtons?: React.ReactNode;
   cityPicker?: React.ReactNode; // the iPad's city switcher (CityPicker.tsx)
@@ -240,7 +241,7 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
   if (role === "ipad" && touch) {
     return (
       <TouchPanel title={`${en ? "Myeong-dang" : "명당"} · ${cityName}`} top={cityPicker} lang={lang} areas={areas} model={model} palette={palette}
-        picked={pick} route={route} spread={spread} onSpread={setSpread} onPick={setPick} onRoute={(r) => onRoute?.(r)}
+        picked={pick} route={route} spread={spread} onSpread={setSpread} hands={handsButton} onPick={setPick} onRoute={(r) => onRoute?.(r)}
         onPose={(p) => onPose?.(p)} areaName={(k) => areaName[k] ?? ""} money={city.money}
         water={terrain && fs ? { mask: fs.isWater, cols: terrain.cols, rows: terrain.rows, bounds: terrain.bounds } : null}
         link={link && <p className={`${styles.link} ${link.connected ? styles.linked : ""}`}>{link.text}</p>} />

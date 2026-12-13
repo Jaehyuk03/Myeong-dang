@@ -782,6 +782,53 @@
   margin-top: 6px;
 }
 
+/* On the iPad's touch map: the camera picture small, in the top-left corner, only the status line under it */
+.handsCornerWrap {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+}
+
+.handsBox.handsCorner {
+  width: 190px;
+  padding: 6px;
+  background: rgba(10, 12, 16, 0.6);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: none;
+}
+
+.handsCorner .handsHow {
+  display: none;
+}
+
+.handsCorner p {
+  margin-top: 4px;
+}
+
+.handsCorner select {
+  font-size: 11px;
+}
+
+/* The ✋ button at the end of the pillar slider, as tall as the slider's row */
+.spreadHands {
+  width: 40px;
+  height: 40px;
+  margin-left: 4px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.08);
+  color: inherit;
+  font-size: 19px;
+  cursor: pointer;
+}
+
+.spreadHands.active {
+  background: #ffd54a;
+  border-color: #ffd54a;
+}
+
 .handsButton {
   padding: 8px 14px;
   border-radius: 999px;

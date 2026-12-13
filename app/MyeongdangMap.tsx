@@ -590,10 +590,14 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
     <button className={styles.soundButton} onClick={() => sound.unlock()?.then(() => setSoundReady(true))}>🔊 {en ? "Sound on" : "소리 켜기"}</button>
   );
 
-  const handsDock = (
-    <div className={styles.handsDock}>
-      {handsOn && (
-        <div className={styles.handsBox}>
+  // The iPad's touch map: the ✋ button sits beside the pillar slider, and the camera picture in the top-left corner,
+  // small, where it covers least (the city switcher is in the middle, the panel on the right)
+  const touchShown = role === "ipad" && touch && (city !== "seoul" || tab === "gap");
+  const handsButton = (
+    <button className={`${styles.spreadHands} ${handsOn ? styles.active : ""}`} onClick={() => setHandsOn(!handsOn)} aria-label={handsOn ? "손 인식 끄기" : "손 인식 켜기"}>✋</button>
+  );
+  const handsBox = handsOn && (
+        <div className={`${styles.handsBox} ${touchShown ? styles.handsCorner : ""}`}>
           <div className={styles.mirror}>
             <video ref={hands.video} muted playsInline />
             <svg viewBox="0 0 1 1" preserveAspectRatio="none">
@@ -613,7 +617,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
             </svg>
           </div>
           <p>{HAND_STATUS[hands.status]} {hands.view.mode && `${hands.view.mode} · `}손 {hands.view.palms.length}개 · 높이 {Math.round(hands.view.spread * 100)}</p>
-          <p>
+          <p className={styles.handsHow}>
             두 손을 펴고 손바닥을 위로 한 채 들어 올리면 기둥이 솟아요. 손바닥을 아래로 뒤집어 내리면 내려가요.
             {" "}여러 번 나눠 올려도 돼요. 그 밖의 손 모양에는 반응하지 않아요.
           </p>
@@ -622,14 +626,17 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
             {hands.cameras.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
           </select>
         </div>
-      )}
+  );
+  const handsDock = (
+    <div className={styles.handsDock}>
+      {touchShown ? <div className={styles.handsCornerWrap}>{handsBox}</div> : handsBox}
       {paletteList}
       {/* Round buttons: the colour theme (this city's 살기 and 사기 colours) and the hands */}
       <div className={styles.roundDock}>
         <button className={`${styles.roundButton} ${paletteOpen ? styles.active : ""}`} onClick={() => setPaletteOpen(!paletteOpen)} aria-label="색 테마">
           <i className={styles.themeIcon} style={{ background: `linear-gradient(90deg, ${palette.live} 50%, ${palette.buy} 50%)` }} />
         </button>
-        <button className={`${styles.roundButton} ${handsOn ? styles.active : ""}`} onClick={() => setHandsOn(!handsOn)} aria-label={handsOn ? "손 인식 끄기" : "손 인식 켜기"}>✋</button>
+        {!touchShown && <button className={`${styles.roundButton} ${handsOn ? styles.active : ""}`} onClick={() => setHandsOn(!handsOn)} aria-label={handsOn ? "손 인식 끄기" : "손 인식 켜기"}>✋</button>}
         {city === "seoul" && <HelpToggle on={help} onToggle={toggleHelp} className={styles.roundButton} />}
         <button className={`${styles.roundButton} ${styles.langButton}`} onClick={() => setLang(en ? "ko" : "en")} aria-label={en ? "한국어로" : "In English"}>
           <span><b className={en ? styles.on : ""}>EN</b>/<b className={en ? "" : styles.on}>한</b></span>
@@ -644,7 +651,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
         <CityMap city={city} role={role} spread={spread} onSpread={setSpread} pick={cityPick} onPick={setCityPick}
           onCity={chooseCity} control={gapControl} columns={COLUMNS} buyLook={BUY_LOOK}
           palette={palette} route={route} onRoute={setRoute} touch={touch} onTouch={setTouch} onPose={posePhone} pose={pose}
-          cityButtons={cityButtons} cityPicker={cityPicker} lang={lang}
+          cityButtons={cityButtons} cityPicker={cityPicker} handsButton={handsButton} lang={lang}
           link={role === "solo" ? undefined : { text: `${role === "screen" ? "스크린" : "아이패드"} · ${sync.status}`, connected: sync.connected }} />
         {role !== "screen" && handsDock}
         {soundButton}
@@ -660,7 +667,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
     return (
       <>
         <TouchPanel title={en ? "Myeong-dang · Seoul" : "명당 · 서울"} top={cityPicker} lang={lang} areas={dongs} model={model} palette={palette}
-          picked={gapPick} route={route} spread={spread} onSpread={setSpread} onPick={setGapPick} onRoute={setRoute}
+          picked={gapPick} route={route} spread={spread} onSpread={setSpread} hands={handsButton} onPick={setGapPick} onRoute={setRoute}
           onPose={posePhone} areaName={dongName} label={(k) => dongs[k]?.name ?? ""} money={money} link={link}
           water={terrain && fs ? { mask: fs.isWater, cols: terrain.cols, rows: terrain.rows, bounds: terrain.bounds } : null}
           marks={helpHere ? {

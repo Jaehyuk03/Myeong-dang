@@ -37,6 +37,7 @@ const PIECE = 2; // world units across the picked 동's tower of parts
 const SHOW = 9; // world units for the picked 동's whole price, in its tower
 const SPLIT = 0.4; // world units between two parts of the tower, fully apart
 const FLOAT = 2.5; // world units the tower floats above its 동, fully apart: taken out of the map
+const MANY = 0.3; // with a line's several 동 taken apart, the other pillars are this much fainter still, so the towers stand out
 const DIM = 0.4; // how much of the rest of the map still shows while a 동 is taken apart
 const TWIN_X = -13.5; // world units left of the picked tower: the twin, past the 살기 parts' names
 const TWIN_W = 0.9; // the twin's width: small beside the picked tower (PIECE)
@@ -401,7 +402,13 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
   const apart = useRef(0); // 0 = the pieces sit in their 동, 1 = they stand in the waterfall
   const glide = useRef(0); // frames left to move the view after a pick (after that, the hands and mouse own the view)
   const rang = useRef<boolean[]>([]); // which parts of the tower have made their sound
-  useEffect(() => { apart.current = 0; glide.current = 150; rang.current = []; }, [towers]); // a new pick or line: the view moves to it
+  // The iPad's pose when the pick or line came: from then on, its fingers move, size and tilt the view from there
+  const focusFrom = useRef<Pose | null>(null);
+  const many = useRef(1);
+  const lastPose = useRef<Pose | null>(null);
+  // Only a new pick or line counts (not the prices being worked out again, which also makes new towers)
+  const chosenKey = towers ? towers.list.map((t) => t.dong).join(",") : "";
+  useEffect(() => { apart.current = 0; glide.current = 150; rang.current = []; focusFrom.current = pose?.current ? { ...pose.current } : null; }, [chosenKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const wide = useRef(false); // is the waterfall out? (a 동 picked and the hands open)
   const blockMesh = useRef<THREE.Mesh>(null), buyBlockMesh = useRef<THREE.Mesh>(null), blockLines = useRef<THREE.LineSegments>(null);
   const openUniform = useMemo(() => ({ value: 0 }), []);
@@ -444,7 +451,8 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
     // 동 taken apart: the rest of the map (pillars and ground) goes see-through, so only they stand out
     // (hands closed: no towers yet, so the ground stays half there, to see where they are)
     dim.value += ((towers ? (open.current > 0.1 ? DIM : 0.6) : 1) - dim.value) * 0.06;
-    const see = (buyLook === "glass" ? 0.4 : 1) * dim.value, d = dim.value;
+    many.current += ((towers && towers.list.length > 1 ? MANY : 1) - many.current) * 0.06;
+    const d = dim.value * many.current, see = (buyLook === "glass" ? 0.4 : 1) * d; // the ground keeps dim.value
     blockMaterial.opacity = fade * d; lineMaterial.opacity = 0.2 * fade * d; pillarMaterial.opacity = fade * d;
     buyBlockMaterial.opacity = see * fade; buyPillarMaterial.opacity = see * fade;
     const solid = d > 0.97; // see-through pillars must not hide the tower behind them
@@ -503,9 +511,9 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
         const tall = near ? (towers.float + towers.show + GAP + b.parts * towers.split) * Math.max(0.4, spread) : 0;
         if (one) {
           // the tower and its words above it (the sums and the name), a little above the middle: the formula line covers the top
-          const all = tall + (near ? 6 * Math.max(0.4, spread) : 0);
+          const all = tall + (near ? 4 * Math.max(0.4, spread) : 0);
           wantTarget.set(b.x, b.base + all * 0.6, b.z);
-          dist = near ? Math.max(8, b.span * 1.1, (all * 0.62) / half) : Math.max(3.5, b.span * 1.5);
+          dist = near ? Math.max(5, b.span * 1.1, (all * 0.45) / half) : Math.max(3.5, b.span * 1.5);
           phi = near ? 1.2 : 0.75;
         } else {
           // Several: look at the line from the side, so the towers stand in a row across the screen, left of the
@@ -519,6 +527,17 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
           phi = near ? 1.15 : 0.8;
           wantTarget.set(b.x, b.base + tall * 0.62, b.z).add(right().multiplyScalar(0.17 * 2 * dist * half * aspect));
         }
+        // The iPad's fingers still work: since the pick, pinching brings it closer, three fingers slide it, two tilt it
+        if (p) {
+          // a sudden jump (the iPad reloaded, so its map starts over): start again from where it is now
+          const was = lastPose.current;
+          if (!focusFrom.current || (was && (Math.abs(Math.log(p.size / was.size)) > 0.4 || Math.abs(p.turn - was.turn) > 0.8))) focusFrom.current = { ...p };
+          const from = focusFrom.current;
+          const size = Math.max(0.2, p.size);
+          dist /= Math.max(0.2, size / Math.max(0.2, from.size));
+          phi = Math.min(1.45, Math.max(0.3, phi + ((p.tilt - from.tilt) * (1.42 - PHI0)) / 1.1));
+          wantTarget.add(right().multiplyScalar((-(p.x - from.x) * WIDTH) / size)).add(ahead().multiplyScalar(((p.y - from.y) * WIDTH) / size));
+        }
       } else if (p) {
         // The iPad's pose: its size brings the view closer, its tilt leans the view to the side, and its move slides
         // the map the same way on the screen (as shares of the map's longer side, WIDTH here)
@@ -527,6 +546,7 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
         phi = PHI0 + (p.tilt * (1.42 - PHI0)) / 1.1;
         wantTarget.set(0, 2, 0).add(right().multiplyScalar((-p.x * WIDTH) / size)).add(ahead().multiplyScalar((p.y * WIDTH) / size));
       } else wantTarget.set(0, 2, 0);
+      lastPose.current = p ? { ...p } : null;
       const k = p ? 0.1 : 0.06;
       const step = wantTarget.clone().sub(orbit.target).multiplyScalar(k);
       orbit.target.add(step);
@@ -639,7 +659,8 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
     const live = column(true), buy = column(false);
     const end = (c: typeof live) => (c.length ? c[c.length - 1].y : -Infinity);
     const sumAt = Math.max(end(live), end(buy)) + LABEL * 1.15 + 1.4; // both sums on one line, above both columns
-    return { parts: [...live, ...buy], live: sumAt, buy: sumAt, top: Math.max(sumAt + 1.5, at(t.laid[n - 1], n - 1, t.high) + 1.6) + 1.4 };
+    const side = Math.max(PIECE * 0.75, areaName(t.dong).length * 0.85 + 0.8); // half the name's width, and a gap
+    return { parts: [...live, ...buy], live: sumAt, buy: sumAt, side };
   })();
   const [cx, cz] = towers?.list[0].centre ?? [0, 0];
   // The twin's tower: where it stands (see the JSX), in world units, as the hands open
@@ -683,7 +704,8 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
 
       {/* The picked 동 (or every 동 on the line), in pieces */}
       {towers && towers.all.map(({ t, p, i }, k) => (
-        <mesh key={`${t.dong}-${i}`} ref={(m) => { pieceMeshes.current[k] = m; }} geometry={t.piece} onClick={(e) => e.stopPropagation()}>
+        // drawn after the see-through map (renderOrder), so nothing faint is laid over the towers: they stay solid
+        <mesh key={`${t.dong}-${i}`} ref={(m) => { pieceMeshes.current[k] = m; }} geometry={t.piece} renderOrder={9} onClick={(e) => e.stopPropagation()}>
           {p.value < 0 ? (
             // A part that makes this 동 cheaper: an empty box going down
             <meshBasicMaterial color={palette.ink} wireframe transparent opacity={0.5} />
@@ -691,7 +713,7 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
             // 보이지 않는 몫: a box of lines only, in the 사기 colour, never filled in
             <meshBasicMaterial color={palette.buy} wireframe transparent opacity={0.9} />
           ) : (
-            <meshLambertMaterial color={toneColor(p)} />
+            <meshLambertMaterial color={toneColor(p)} transparent />
           )}
         </mesh>
       ))}
@@ -708,9 +730,10 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
             <Tag key={i} lines={[`${tr(lang, p.label)} ${i === 0 ? amount(p.value) : sign(p.value)}`]} position={[left ? -PIECE * 0.75 : PIECE * 0.75, y, 0]} size={LABEL}
               color={toneColor(p)} anchor={left ? [1, 0.5] : [0, 0.5]} />
           ))}
-          <Tag lines={[areaName(mine.dong)]} position={[0, towerLabels.top, 0]} size={1.7} color={palette.mark} />
-          <Tag lines={[`${tr(lang, "살기 값")} ${amount(mine.live)}`]} position={[-PIECE * 0.75, towerLabels.live, 0]} size={1.3} color={palette.live} anchor={[1, 0.5]} />
-          <Tag lines={[`${tr(lang, "사기 값")} ${amount(mine.buy)}`]} position={[PIECE * 0.75, towerLabels.buy, 0]} size={1.3} color={palette.buy} anchor={[0, 0.5]} />
+          {/* One line above both columns: 살기 값 · the 동's name · 사기 값 (the sums move out to leave the name room) */}
+          <Tag lines={[areaName(mine.dong)]} position={[0, towerLabels.live, 0]} size={1.6} color={palette.mark} />
+          <Tag lines={[`${tr(lang, "살기 값")} ${amount(mine.live)}`]} position={[-towerLabels.side, towerLabels.live, 0]} size={1.3} color={palette.live} anchor={[1, 0.5]} />
+          <Tag lines={[`${tr(lang, "사기 값")} ${amount(mine.buy)}`]} position={[towerLabels.side, towerLabels.buy, 0]} size={1.3} color={palette.buy} anchor={[0, 0.5]} />
           {/* The twin: a slim tower further left, on the same scale (its whole price is about this 동's 살기 값) */}
           {twinTower && (
             <>
@@ -725,7 +748,7 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
                 </mesh>
               )}
               <Tag lines={[`${tr(lang, "쌍둥이")} · ${areaName(twinTower.dong)}`, `${tr(lang, "실거래가")} ${amount(twinTower.actual)}`]}
-                position={[TWIN_X, twinTower.top + 1.8, 0]} size={1.15} color={palette.mark} />
+                position={[TWIN_X, twinTower.top + 1.3, 0]} size={0.72} color={palette.mark} />
             </>
           )}
         </Billboard>
