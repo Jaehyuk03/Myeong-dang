@@ -12,7 +12,7 @@ import { Section, TouchPanel, routeSummary, type Pose, type Route } from "./Touc
 import { CityPicker } from "./CityPicker";
 import { sound } from "./sound";
 import type { GapControl } from "./Gap";
-import { useHands, type HandActions, type HandStatus, type Point, type SpreadAxis } from "./hands";
+import { useHands, type HandActions, type HandStatus, type Point } from "./hands";
 import { useShared, useSync, type Role } from "./sync";
 import { PALETTES } from "./palettes";
 import { cellValues, eok84, priceModel, twinOf, type Feature, type TwinMethod } from "./price";
@@ -153,7 +153,6 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   const wheelSpread = useCallback((dy: number) => setSpread((s) => Math.min(1, Math.max(0, s + dy * 0.0015))), []);
   const [framePreview, setFramePreview] = useState(false); // solo: show the map in the screen's 1920 × 602 shape
   const [handsOn, setHandsOn] = useState(false); // webcam hands: spread, turn, zoom, pick (hands.ts)
-  const handAxis: SpreadAxis = "any"; // the two open hands raise the pillars, pulled apart up–down or side to side
   const gapControl = useRef<GapControl | null>(null);
   const cursorEl = useRef<HTMLDivElement>(null), cursorName = useRef<HTMLSpanElement>(null);
   const nameOf = useRef<(dong: number) => string>(() => ""), hoverTime = useRef(0);
@@ -195,17 +194,16 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   }), [sync.send, setSpread]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (role !== "screen") return;
-    sync.on("orbit", (d) => { const [turn, tilt] = d as [number, number]; handActions.orbit(turn, tilt); sound.play("turn", { gap: 1500 }); });
-    sync.on("zoom", (d) => { handActions.zoom(d as number); sound.play("turn", { gap: 1500, rate: 0.8 }); });
+    sync.on("orbit", (d) => { const [turn, tilt] = d as [number, number]; handActions.orbit(turn, tilt); });
+    sync.on("zoom", (d) => handActions.zoom(d as number));
     sync.on("cursor", (d) => { const { at, pinching } = d as { at: Point | null; pinching: boolean }; handActions.cursor(at, pinching); });
     sync.on("pick", (d) => handActions.pick(d as Point));
     sync.on("pan", (d) => { const [dx, dy] = d as [number, number]; gapControl.current?.pan?.(dx, dy); });
   }, [role, sync, handActions]);
   const [cameraId, setCameraId] = useState(""); // which camera (e.g. the RealSense RGB camera), remembered
   useEffect(() => { setCameraId(localStorage.getItem("myeongdang-camera") ?? ""); }, []);
-  const hands = useHands(handsOn, role === "ipad" ? remoteActions : handActions, cameraId, handAxis);
+  const hands = useHands(handsOn, role === "ipad" ? remoteActions : handActions, cameraId, spread);
   const [panelOpen, setPanelOpen] = useState(true); // the left panel can be folded away
-  const [calibrated, setCalibrated] = useState("");
   // Which city the screen shows. New York and London are CityMap.tsx; spread, pick and the hands carry over.
   const [city, setCity] = useShared<"seoul" | CityKey>(sync, "city", "seoul");
   const [cityPick, setCityPick] = useShared<number | null>(sync, "cityPick", null);
@@ -249,14 +247,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
     window.addEventListener("pointerdown", any);
     return () => { clearTimeout(t); window.removeEventListener("pointerdown", any); };
   }, [role]);
-  const opened = useRef(false);
-  useEffect(() => { // the hands open → a whoosh; closed again → a short one back
-    if (role === "ipad") return;
-    if (!opened.current && spread > 0.08) { opened.current = true; sound.play("open"); }
-    else if (opened.current && spread < 0.03) { opened.current = false; sound.play("close"); }
-  }, [spread, role]);
-  useEffect(() => { if (role !== "ipad" && (gapPick != null || cityPick != null)) sound.play("pick"); }, [gapPick, cityPick, role]);
-  useEffect(() => { if (role !== "ipad" && route) sound.play("line"); }, [route, role]);
+  // The height of the pillars and the moving view sound from the 3D view itself (Blocks.tsx); picks and lines here
 
   // The satellite photo is loaded the first time it is turned on (about 100 tiles through /api/satellite).
   const wantSatellite = !!show.satellite;
@@ -487,6 +478,15 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   useEffect(() => { if (role === "ipad" && sync.connected) sync.send("needFit"); }, [role, sync]);
   const fit = role === "ipad" ? screenFit ?? ownFit : ownFit;
   const model = fit?.model ?? null;
+  // Sound for a pick and for a line (sound.ts): each 동 as high as it is dear among Seoul's 동 (0 cheapest … 1 dearest)
+  const dearness = useMemo(() => {
+    const sorted = [...(model?.dongs ?? [])].sort((a, b) => a.actual - b.actual);
+    return new Map(sorted.map((d, k) => [d.dong, sorted.length > 1 ? k / (sorted.length - 1) : 0.5]));
+  }, [model]);
+  const dear = (dong: number) => (city === "seoul" ? dearness.get(dong) ?? 0.5 : 0.5);
+  useEffect(() => { if (role !== "ipad" && gapPick != null) sound.pick(dear(gapPick)); }, [gapPick, role]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (role !== "ipad" && cityPick != null) sound.pick(0.5); }, [cityPick, role]);
+  useEffect(() => { if (role !== "ipad" && route) sound.line(route.runs.map((r) => dear(r.dong))); }, [route, role]); // eslint-disable-line react-hooks/exhaustive-deps
   // Each 100 m cell's own 살기 값 and price (cellValues in price.ts), for the finer pillar styles
   const cells = useMemo(() => {
     if (!model || !terrain || !cellDong || role === "ipad") return null;
@@ -545,7 +545,6 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
     }
   };
   const toggleHelp = () => { setHelp(!help); setHelpOpen(null); };
-  useEffect(() => { if (role !== "ipad" && helpOpen) sound.play("card"); }, [helpOpen, role]);
   const facts: Facts | null = model ? (() => {
     const all = model.dongs, d = gapMine;
     const avg = (f: (x: (typeof all)[number]) => number) => all.reduce((t, x) => t + f(x), 0) / (all.length || 1);
@@ -613,19 +612,11 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
               {hands.view.palms.map((p, k) => <circle key={k} cx={p.x} cy={p.y} r={0.025} fill={palette.live} />)}
             </svg>
           </div>
-          <p>{HAND_STATUS[hands.status]} {hands.view.mode && `${hands.view.mode} · `}손 {hands.view.palms.length}개 · 벌림 {Math.round(hands.view.spread * 100)}
-            {hands.view.distance !== null && ` · 거리 ${Math.round(hands.view.distance * 100)} (모음 ${Math.round(hands.calibration.closed * 100)} ~ 벌림 ${Math.round(hands.calibration.open * 100)})`}</p>
+          <p>{HAND_STATUS[hands.status]} {hands.view.mode && `${hands.view.mode} · `}손 {hands.view.palms.length}개 · 높이 {Math.round(hands.view.spread * 100)}</p>
           <p>
-            두 손을 펴서 위아래로든 양옆으로든 벌리면 기둥이 솟아요. 다 벌리면 실제 비율에서 멈춰요.
-            {" "}두 주먹을 쥐고 올리고 내리면 기울기, 핸들처럼 돌리면 회전. 두 손으로 집고 벌리면 확대. 한 손을 펴면 커서, 집으면 선택.
+            두 손을 펴고 손바닥을 위로 한 채 들어 올리면 기둥이 솟아요. 손바닥을 아래로 뒤집어 내리면 내려가요.
+            {" "}여러 번 나눠 올려도 돼요. 그 밖의 손 모양에는 반응하지 않아요.
           </p>
-          <div className={styles.tabs}>
-            <button disabled={hands.view.distance === null}
-              onClick={() => setCalibrated(hands.calibrate("closed") ? "모은 상태 저장" : "두 손이 더 떨어져 있어야 해요")}>지금이 모은 상태</button>
-            <button disabled={hands.view.distance === null}
-              onClick={() => setCalibrated(hands.calibrate("open") ? "벌린 상태 저장" : "두 손이 더 떨어져 있어야 해요")}>지금이 다 벌린 상태</button>
-          </div>
-          {calibrated && <p>{calibrated}</p>}
           <select value={cameraId} onChange={(e) => { setCameraId(e.target.value); localStorage.setItem("myeongdang-camera", e.target.value); }}>
             <option value="">기본 카메라</option>
             {hands.cameras.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}

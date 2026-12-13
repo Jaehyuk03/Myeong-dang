@@ -1,56 +1,149 @@
 "use client";
 
-// Sound effects on the screen (public/sounds, from Pixabay; see public/sounds/README.md).
-//   open / close  the hands open the layers / close them again
-//   turn          the view turns (two fingers on the iPad, or the hands)
-//   pick          a place is picked
-//   line          a line is drawn through several places
-//   wood / coin   a picked place comes apart: a knock of wood for each 살기 part, a coin for each 사기 part
-//   unseen        the 보이지 않는 몫 on top of the tower appears
-//   card          a card of the presentation mode opens
-//
-// ENABLED = false: no sound at all (and no "소리 켜기" button). Put the files in public/sounds, then set it to true.
-// A file that is not there yet stays silent.
-//
-// Browsers play sound only after a click or a tap on the page. The screen shows a "소리 켜기" button until then
-// (on the exhibition PC, Chrome can be started with --autoplay-policy=no-user-gesture-required to skip it).
+import type * as ToneLib from "tone";
 
-const ENABLED = false;
+// Sound on the screen, made live with Tone.js (no sound files). Only the main interactions make sound, and the
+// sound changes continuously with what moves, in one shared space (a long reverb and a soft echo):
+//   기둥 (the height)  a low hum that rises a fifth and opens up as the pillars rise, with a metallic shimmer (사기)
+//                     that grows with them. It sounds only while the height changes, and fades into the reverb
+//                     about 2 s after it stops, so standing pillars stay quiet.
+//   돌리기 · 확대       wind: its pitch follows how close the view is (closer = higher), it pans the way the view
+//                     turns, and it is as loud as the view moves fast. A still view is silent.
+//   동 고르기          a bell, higher for a dearer 동. Then, as its tower stacks up, one note per part climbing with
+//                     it: wood for the 살기 parts, metal for the 사기 parts, and nothing for the 보이지 않는 몫.
+//   선 긋기            the 동 on the line, played in order from left to right, each as high as it is dear.
+// Notes come from a five-note scale (궁 상 각 치 우), so any order of them sounds settled.
+// Browsers let sound out only after a click or a tap: the screen shows "소리 켜기" until then.
+// ENABLED = false turns all of it off (and the button).
 
-export type SoundName = "open" | "close" | "turn" | "pick" | "line" | "wood" | "coin" | "unseen" | "card";
-const NAMES: SoundName[] = ["open", "close", "turn", "pick", "line", "wood", "coin", "unseen", "card"];
-const VOLUME: Record<SoundName, number> = { open: 0.7, close: 0.5, turn: 0.35, pick: 0.8, line: 0.6, wood: 0.7, coin: 0.5, unseen: 0.6, card: 0.6 };
+const ENABLED = true;
 
-let context: AudioContext | null = null;
-const buffers = new Map<SoundName, AudioBuffer>();
+type Tone = typeof ToneLib;
+type Nodes = ReturnType<typeof build>;
+let Tone: Tone | null = null;
+let nodes: Nodes | null = null;
 let on = false; // only the screen (and the laptop alone) makes sound; the iPad stays quiet
-const last = new Map<SoundName, number>();
+
+const SCALE = [0, 2, 4, 7, 9];
+// The k-th note of the scale from `base` Hz, going up octave after octave
+const note = (k: number, base: number) => base * 2 ** ((SCALE[((k % 5) + 5) % 5] + 12 * Math.floor(k / 5)) / 12);
+// 0–1 → a step of the scale, 0 … steps − 1
+const step = (x: number, steps: number) => Math.round(Math.min(1, Math.max(0, x)) * (steps - 1));
+
+function build(T: Tone) {
+  const out = new T.Limiter(-3).toDestination();
+  const space = new T.Reverb({ decay: 7, preDelay: 0.03, wet: 0.45 }).connect(out);
+  const echo = new T.PingPongDelay({ delayTime: 0.28, feedback: 0.25, wet: 0.2 }).connect(space);
+
+  // 기둥: a warm hum (살기) and a metallic shimmer (사기), through one filter that opens as they rise
+  const hum = new T.Gain(0).connect(space);
+  const humTone = new T.Filter({ type: "lowpass", frequency: 250, Q: 0.7 }).connect(hum);
+  const live = new T.FatOscillator({ frequency: 110, type: "sine", count: 3, spread: 18, volume: -4 }).connect(humTone);
+  const shimmer = new T.Gain(0).connect(humTone);
+  const buy = new T.FMOscillator({ frequency: 220, harmonicity: 3.01, modulationIndex: 1, volume: -12 }).connect(shimmer);
+  live.start();
+  buy.start();
+
+  // 돌리기 · 확대: pink noise through a narrow band (a whistling wind), panned
+  const wind = new T.Gain(0).connect(space);
+  const windPan = new T.Panner(0).connect(wind);
+  const windTone = new T.Filter({ type: "bandpass", frequency: 600, Q: 4 }).connect(windPan);
+  new T.Noise({ type: "pink", volume: 16 }).connect(windTone).start();
+
+  // 동 고르기 · 선 긋기: a bell; the tower's parts: wood and metal
+  const bellPan = new T.Panner(0).connect(echo);
+  const bell = new T.PolySynth(T.FMSynth, {
+    harmonicity: 3.5, modulationIndex: 8, volume: -6,
+    envelope: { attack: 0.003, decay: 1.8, sustain: 0, release: 1.8 },
+    modulationEnvelope: { attack: 0.002, decay: 0.5, sustain: 0, release: 0.5 },
+  }).connect(bellPan);
+  const wood = new T.PolySynth(T.Synth, {
+    oscillator: { type: "triangle" }, volume: -8,
+    envelope: { attack: 0.002, decay: 0.25, sustain: 0, release: 0.3 },
+  }).connect(space);
+  const metal = new T.PolySynth(T.FMSynth, {
+    harmonicity: 5.1, modulationIndex: 12, volume: -18,
+    envelope: { attack: 0.002, decay: 0.6, sustain: 0, release: 0.8 },
+    modulationEnvelope: { attack: 0.002, decay: 0.2, sustain: 0, release: 0.2 },
+  }).connect(echo);
+
+  return { hum, humTone, live, shimmer, buy, wind, windPan, windTone, bell, bellPan, wood, metal };
+}
+
+// How things moved since the last frame (for the hum and the wind)
+let height = { x: -1, t: 0, sent: 0 };
+let view = { far: 0, turn: 0, t: 0, sent: 0, first: 0, pan: 0 };
+const UPDATE = 33; // ms between changes sent to the sound (30 times a second is smooth enough)
 
 export const sound = {
-  // Load the files once. Call on the device that should make sound.
+  // Load Tone.js and build the sounds. Call on the device that should make sound.
   start() {
-    if (!ENABLED || context || typeof window === "undefined") return;
+    if (!ENABLED || on || typeof window === "undefined") return;
     on = true;
-    context = new AudioContext();
-    for (const name of NAMES) {
-      fetch(`/sounds/${name}.mp3`).then((r) => r.arrayBuffer()).then((b) => context!.decodeAudioData(b)).then((buf) => buffers.set(name, buf)).catch(() => {});
-    }
+    import("tone").then((T) => { Tone = T; nodes = build(T); });
   },
   // After a click or tap: let the sound out
-  unlock: () => context?.resume(),
-  ready: () => !ENABLED || context?.state === "running",
-  // rate: 1 = as recorded, higher = higher and shorter. gap: at most once per this many ms (for things that repeat fast).
-  play(name: SoundName, { volume = 1, rate = 1, delay = 0, gap = 0 } = {}) {
-    const buf = buffers.get(name);
-    if (!on || !context || !buf || context.state !== "running") return;
+  unlock: () => (ENABLED && Tone ? Tone.start() : undefined),
+  ready: () => !ENABLED || Tone?.getContext().state === "running",
+
+  // Every frame: how high the pillars are (0 closed … 1 fully open)
+  height(x: number) {
+    if (!nodes || !Tone) return;
     const now = performance.now();
-    if (gap && now - (last.get(name) ?? 0) < gap) return;
-    last.set(name, now);
-    const src = context.createBufferSource(), level = context.createGain();
-    src.buffer = buf;
-    src.playbackRate.value = rate;
-    level.gain.value = VOLUME[name] * volume;
-    src.connect(level).connect(context.destination);
-    src.start(context.currentTime + delay / 1000);
+    if (height.x < 0) { height = { x, t: now, sent: 0 }; return; }
+    if (now - height.sent < UPDATE) return;
+    const speed = Math.abs(x - height.x) / Math.max(0.001, (now - height.t) / 1000); // share of the full height per second
+    height = { x, t: now, sent: now };
+    const at = Tone.now(), n = nodes;
+    n.live.frequency.setTargetAtTime(110 * 1.5 ** x, at, 0.1); // A2 → E3
+    n.buy.frequency.setTargetAtTime(220 * 1.5 ** x, at, 0.1);
+    n.buy.modulationIndex.setTargetAtTime(1 + 6 * x, at, 0.1);
+    n.shimmer.gain.setTargetAtTime(x ** 1.5, at, 0.1);
+    n.humTone.frequency.setTargetAtTime(250 * 12 ** x, at, 0.1); // 250 → 3000 Hz
+    const level = Math.min(1, Math.max(0, speed - 0.02) * 2.5) * 0.8;
+    n.hum.gain.setTargetAtTime(level, at, level > n.hum.gain.value ? 0.05 : 0.7); // in fast, out slowly
+  },
+
+  // Every frame: how far the view is from what it looks at, and which way it is turned (radians)
+  view(far: number, turn: number) {
+    if (!nodes || !Tone) return;
+    const now = performance.now();
+    if (!view.t) { view = { far, turn, t: now, sent: 0, first: far, pan: 0 }; return; }
+    if (now - view.sent < UPDATE) return;
+    const dt = Math.max(0.001, (now - view.t) / 1000);
+    const zooming = Math.abs(Math.log(far / view.far)) / dt; // per second
+    const turning = Math.atan2(Math.sin(turn - view.turn), Math.cos(turn - view.turn)) / dt; // radians per second, signed
+    view = { ...view, far, turn, t: now, sent: now, pan: view.pan + (Math.max(-1, Math.min(1, -turning * 0.8)) - view.pan) * 0.3 };
+    const at = Tone.now(), n = nodes;
+    const close = Math.log(view.first / far) / Math.log(2); // doublings closer than the first view
+    n.windTone.frequency.setTargetAtTime(Math.min(4000, Math.max(150, 500 * 2 ** close)), at, 0.08); // 2 times closer = an octave higher
+    n.windPan.pan.setTargetAtTime(view.pan, at, 0.1);
+    const level = Math.min(1, Math.max(0, zooming - 0.05) * 1.2 + Math.max(0, Math.abs(turning) - 0.05) * 0.5) * 0.7;
+    n.wind.gain.setTargetAtTime(level, at, level > n.wind.gain.value ? 0.05 : 0.4);
+  },
+
+  // A 동 is picked. dear: 0 = Seoul's cheapest 동 … 1 = its dearest
+  pick(dear: number) {
+    if (!nodes || !Tone || Tone.getContext().state !== "running") return;
+    nodes.bellPan.pan.setValueAtTime(0, Tone.now());
+    nodes.bell.triggerAttackRelease(note(step(dear, 10), 220), 1.5, Tone.now(), 0.8);
+  },
+
+  // A part of the picked 동's tower lifts off: the i-th from the bottom, a 살기 part, a 사기 part or the 보이지 않는 몫
+  part(tone: "live" | "buy" | "other", i: number) {
+    if (!nodes || !Tone || Tone.getContext().state !== "running" || tone === "other") return; // the unseen share is silent
+    if (tone === "live") nodes.wood.triggerAttackRelease(note(i, 220), 0.2, Tone.now(), 0.6);
+    else nodes.metal.triggerAttackRelease(note(i, 440), 0.4, Tone.now(), 0.5);
+  },
+
+  // A line is drawn: its 동 in order (0 = cheapest … 1 = dearest), played left to right
+  line(dear: number[]) {
+    if (!nodes || !Tone || Tone.getContext().state !== "running" || !dear.length) return;
+    const list = dear.length > 16 ? Array.from({ length: 16 }, (_, k) => dear[Math.round((k * (dear.length - 1)) / 15)]) : dear;
+    const gap = Math.min(0.16, 2 / list.length), at = Tone.now() + 0.05;
+    list.forEach((x, k) => {
+      nodes!.bellPan.pan.setValueAtTime(list.length > 1 ? -0.8 + (1.6 * k) / (list.length - 1) : 0, at + k * gap);
+      nodes!.bell.triggerAttackRelease(note(step(x, 10), 220), 0.8, at + k * gap, 0.6);
+    });
   },
 };

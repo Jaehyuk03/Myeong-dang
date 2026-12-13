@@ -38,7 +38,7 @@ Open http://localhost:3000 (the laptop alone: map and panels together). The firs
 
 - 경고 넘어가기와 카메라 허용은 아이패드마다 한 번만 하면 돼요.
 - 아이패드나 스크린을 새로고침해도, 이미 켜져 있는 쪽의 설정(탭, 벌림, 고른 동 등)을 그대로 이어받아요.
-- 손 제스처는 아이패드 카메라로 읽고, 스크린의 지도가 움직여요. 한 손 커서와 집기 선택은 스크린 화면 기준이에요.
+- 손 제스처는 아이패드 카메라로 읽고, 스크린의 기둥이 움직여요. 두 손을 펴고 손바닥을 위로 한 채 들어 올리면 기둥이 솟고, 손바닥을 아래로 뒤집어 내리면 내려가요. 여러 번 나눠 올려도 돼요. 그 밖의 손 모양에는 반응하지 않아요.
 
 ### 발표 모드 (`app/Help.tsx`)
 - 아이패드 오른쪽 아래 둥근 **?** 버튼으로 켜고 꺼요. 켜지면 빨간 ?, 꺼지면 회색 ?에 사선(/)이 그어져요. 서울에서만 보여요.
@@ -64,7 +64,12 @@ Open http://localhost:3000 (the laptop alone: map and panels together). The firs
 - 영어에서는 서울 값이 ₩로 나와요(예: ₩2.79B). 동 이름은 한글 그대로예요. 노트북 패널은 한국어만 있어요.
 
 ### 소리 (`app/sound.ts`)
-- 지금은 꺼 두었어요(`ENABLED = false`). 파일을 `public/sounds`에 이름대로 넣고 `true`로 바꾸면 다시 나요. 파일 목록은 `public/sounds/README.md`.
+- 소리 파일 없이 Tone.js로 그 자리에서 만들어요. 스크린에서만 나요. 핵심 인터랙션 네 가지만 소리가 나고, 움직임에 따라 소리가 계속 바뀌어요. 모두 긴 잔향 하나를 같이 써요.
+  - 기둥 높이: 낮은 울림이 기둥이 오를수록 5도 올라가고 밝아져요. 금속성 떨림(사기)이 같이 커져요. 높이가 바뀌는 동안만 나고, 멈추면 2초쯤 잔향으로 사라져요.
+  - 돌리기·확대: 바람 소리. 가까이 갈수록 높아지고, 도는 쪽으로 소리가 흘러가요. 빨리 움직일수록 커요.
+  - 동 고르기: 종소리. 비싼 동일수록 높아요. 탑이 쌓일 때 조각마다 한 음씩 올라가요. 살기 조각은 나무, 사기 조각은 쇠, 보이지 않는 몫은 소리가 없어요.
+  - 선 긋기: 선 위의 동을 왼쪽부터 차례로, 비싼 만큼 높은 음으로 연주해요.
+- 끄려면 `ENABLED`를 `false`로 바꿔요.
 
 ### 쌍둥이 동
 - 동 하나를 고르고 탑이 서면, 탑 왼쪽에 쌍둥이 동(그 동의 살기 값으로 살 수 있는 동)이 작은 탑으로 같은 축척에 서요.
@@ -75,7 +80,7 @@ Open http://localhost:3000 (the laptop alone: map and panels together). The firs
 - `app/capital.ts`: 일자리 (distance to 강남 · 광화문 · 여의도), 역세권, 학군 (academies + `public/schools.json` from the 전국초중등학교위치표준데이터 CSV, which has no API), 한강·남향, 생활.
 - `app/price.ts`: hedonic price model on log(price/m²) per sale (place features of its 동 + size, floor, age). 살기 값 = the price of the 동's land (풍수 5 + 한강·남향) with plain 사기 features (Seoul's lowest 10%); 사기 값 = real price − 살기 값. Twin 동 two ways: same land, or costs this 동's 살기 값. Shown as an 84㎡ price in 억.
 - `app/Gap.tsx`: the 살기·사기 view, three layers. 1 현실 서울: the real ground. 2 살기 값: each 동 at the height of its 살기 값. 3 실거래가: each 동 at the height of its real price. Opening the hands (`spread` 0–1, the mouse wheel for now) lifts 2 and 3 together, so the gap between 2 and 3 is always spread × 사기 값: the gold volume. Between 1 and 2 the 살기 volume (empty or 청). At rest one 청 line shows 정혈. Clicking a volume picks that 동; it turns into a red volume. `app/palettes.ts`: colour sets (백자 · 백먹금 default).
-- `app/hands.ts`: webcam hands (MediaPipe Hand Landmarker, in the browser; its model and wasm are served from `public/mediapipe`, so it works without the internet (and falls back to Google / jsDelivr if those files fail). When updating `@mediapipe/tasks-vision`, copy `vision_wasm_internal.js` and `.wasm` from its `wasm` folder again). Each hand is read as open, fist or pinch; two hands act only when they show the same shape. Two open hands: their distance sets the spread, and nothing else (calibrate "closed" and "open" in the panel). Two fists (held 0.15 s): raise both to view from the side (the relief), lower to view from above; turn them like a steering wheel to turn the map a little; still fists keep the map still. Two pinching hands (held 0.2 s): apart = zoom in, together = zoom out. One hand: a cursor at the base of the index finger shows the 동 under it; pinching picks it. No hands for 2 s: the layers close. Turned on with "손 인식 켜기" in the 살기·사기 panel, where the camera is chosen too (remembered): an Intel RealSense works as is, by picking its RGB camera. The left panel slides away with the handle on its right edge.
+- `app/hands.ts`: webcam hands (MediaPipe Hand Landmarker, in the browser; its model and wasm are served from `public/mediapipe`, so it works without the internet (and falls back to Google / jsDelivr if those files fail). When updating `@mediapipe/tasks-vision`, copy `vision_wasm_internal.js` and `.wasm` from its `wasm` folder again). It reacts to two open hands only: both palms up and lifted → the pillars rise as far as the hands rise; both palms down and lowered → they sink. Which hand is which comes from where it is (the person's right hand on the right of the mirrored picture), and the palm's up or down from the 3D hand shape. Anything else changes nothing. Turned on with "손 인식 켜기" in the 살기·사기 panel, where the camera is chosen too (remembered): an Intel RealSense works as is, by picking its RGB camera. The left panel slides away with the handle on its right edge.
 - `app/sync.ts` + `app/useSocket.ts` + `socket-server.mjs` (from the ID412 template): the screen and the iPad share their settings through the relay (room `myeongdang`); `useShared` works like `useState`, and a device that joins late takes over the other's settings. Hand gestures go from the iPad to the screen as events.
 - `app/MyeongdangMap.tsx`: the page and its tweaks, used three ways (`app/page.tsx` solo, `app/screen/page.tsx`, `app/ipad/page.tsx`); also the earlier 풍수 / 현대 / 비교 views (`app/Scene.tsx`, `app/Exploded.tsx`, `app/modern.ts`).
 

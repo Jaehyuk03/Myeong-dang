@@ -90,22 +90,22 @@ export const HELP: Item[] = [
       <>
         <p>바닥은 서울의 실제 지형. 100m마다 기둥이 하나씩 서요.</p>
         <p>아래 기둥은 <Live f={f}>살기 값</Live>, 그 위는 <Buy f={f}>사기 값</Buy>. 높이가 곧 돈이에요.</p>
-        <p>두 손을 벌리면 땅에서 솟고, 동을 고르면 탑으로 분해돼요.</p>
+        <p>두 손바닥을 위로 하고 들어 올리면 땅에서 솟고, 동을 고르면 탑으로 분해돼요.</p>
       </>
     ),
     note: (f) => (
       <>
-        <Do>카메라 앞에서 두 손을 천천히 끝까지 벌려요.</Do>
+        <Do>카메라 앞에서 두 손을 펴고, 손바닥을 위로 한 채 천천히 들어 올려요. 내릴 땐 손바닥을 뒤집어 내려요.</Do>
         <Say lines={[
           <>바닥은 서울의 실제 지형이고, 100m마다 기둥이 하나씩 섭니다.</>,
-          <>두 손을 벌리면 기둥이 솟습니다. 아래가 <Live f={f}>살기 값</Live>, 위에 얹힌 것이 <Buy f={f}>사기 값</Buy>. 높이가 곧 돈입니다.</>,
-          <>손을 벌리는 동작은, 하나의 집값을 둘로 갈라 보는 동작입니다.</>,
+          <>두 손바닥으로 들어 올리면 기둥이 솟습니다. 아래가 <Live f={f}>살기 값</Live>, 위에 얹힌 것이 <Buy f={f}>사기 값</Buy>. 높이가 곧 돈입니다.</>,
+          <>땅에 묻혀 있던 값을 손으로 떠받쳐 들어 올리는 동작입니다. 손바닥을 뒤집어 누르면 다시 땅으로 내려갑니다.</>,
           <>아이패드로 동을 고르면, 그 자리의 기둥이 조각으로 나뉘어 탑이 됩니다.</>,
         ]} />
         <More title={MORE}>
           <ul>
             <li>지형: 서울 고도 데이터를 100m 격자로. 한강과 하천은 물이에요.</li>
-            <li>기둥은 칸마다 그 자리 조건만큼 동 평균에서 조금씩 달라요(최대 1.4배). 서울 전체가 한 축척이라, 다 벌리면 실제 비율이에요.</li>
+            <li>기둥은 칸마다 그 자리 조건만큼 동 평균에서 조금씩 달라요(최대 1.4배). 서울 전체가 한 축척이라, 끝까지 올리면 실제 비율이에요.</li>
             <li>탑은 아래부터 기본 땅값 → 살기 조각 → 사기 조각 → 맨 위 보이지 않는 몫.</li>
             <li>아이패드에서 손가락으로 그으면, 지나간 동이 모두 탑이 되고 단면도가 나와요.</li>
           </ul>
@@ -225,7 +225,7 @@ export const HELP: Item[] = [
         <Do>말한 뒤 설명 모드를 끄고, 아이패드를 관객에게 넘겨요.</Do>
         <Say lines={[
           <>기둥이 없는 곳은 최근 두 달 거래가 3건이 안 된 동입니다. 값을 지어내지 않고, 실제로 팔린 곳만 보여 줍니다.</>,
-          <>이제 직접 해 보세요. 손을 벌리고, 아이패드로 동네를 골라 보세요.</>,
+          <>이제 직접 해 보세요. 두 손바닥으로 기둥을 들어 올리고, 아이패드로 동네를 골라 보세요.</>,
         ]} />
         <More title={MORE}>
           <ul>
@@ -276,22 +276,22 @@ const EN: Record<HelpId, Text> = {
       <>
         <p>The ground is Seoul&rsquo;s real terrain. A pillar stands on every 100 m.</p>
         <p>The lower pillar is the <Live f={f}>living value</Live>, the one on top the <Buy f={f}>buying value</Buy>. Height is money.</p>
-        <p>Open your hands and they rise; pick a 동 and it comes apart into a tower.</p>
+        <p>Lift both hands, palms up, and they rise; pick a 동 and it comes apart into a tower.</p>
       </>
     ),
     note: (f) => (
       <>
-        <Do>In front of the camera, open both hands slowly, all the way.</Do>
+        <Do>In front of the camera, open both hands, palms up, and lift them slowly. To lower, turn the palms down and press down.</Do>
         <Say lines={[
           <>The ground is Seoul&rsquo;s real terrain, with a pillar on every 100 meters.</>,
-          <>Open your hands and the pillars rise. Below, the <Live f={f}>living value</Live>; on top, the <Buy f={f}>buying value</Buy>. Height is money.</>,
-          <>Opening your hands is opening one price into two.</>,
+          <>Lift your palms and the pillars rise. Below, the <Live f={f}>living value</Live>; on top, the <Buy f={f}>buying value</Buy>. Height is money.</>,
+          <>It is lifting the value up out of the land with your hands. Turn the palms down and press, and it sinks back.</>,
           <>Pick a 동 on the iPad, and its pillar comes apart into a tower.</>,
         ]} />
         <More title={MORE_EN}>
           <ul>
             <li>Terrain: Seoul&rsquo;s elevation on a 100 m grid. The Han and the streams are water.</li>
-            <li>Each pillar differs a little from its 동&rsquo;s average by its own conditions (at most 1.4 times). One scale for all of Seoul, so fully open shows the real ratio.</li>
+            <li>Each pillar differs a little from its 동&rsquo;s average by its own conditions (at most 1.4 times). One scale for all of Seoul, so lifted all the way shows the real ratio.</li>
             <li>The tower, from the bottom: base land → living parts → buying parts → the unseen share on top.</li>
             <li>Draw a line on the iPad: every 동 it crosses becomes a tower, with a cross-section.</li>
           </ul>
@@ -407,7 +407,7 @@ const EN: Record<HelpId, Text> = {
         <Do>Then turn the presentation mode off and hand the iPad to the audience.</Do>
         <Say lines={[
           <>Where there are no pillars, fewer than 3 homes sold in the last two months. No price is made up: only places that really sold are shown.</>,
-          <>Now, try it yourself. Open your hands, and pick a neighbourhood on the iPad.</>,
+          <>Now, try it yourself. Lift the pillars with both palms, and pick a neighbourhood on the iPad.</>,
         ]} />
         <More title={MORE_EN}>
           <ul>

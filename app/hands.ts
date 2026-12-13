@@ -1,14 +1,16 @@
 "use client";
 
-import { FilesetResolver, HandLandmarker, type NormalizedLandmark } from "@mediapipe/tasks-vision";
+import { FilesetResolver, HandLandmarker, type Landmark, type NormalizedLandmark } from "@mediapipe/tasks-vision";
 import { useEffect, useRef, useState } from "react";
 
-// Webcam hands → the map. MediaPipe Hand Landmarker runs in the browser, no server. It reacts to one gesture only,
-// so people walking past, waving or pointing do nothing:
-//   two open hands, palms facing each other, held for a moment
-//                       → the distance between the palms sets the spread (closed 0 … open 1), up–down or side to side
-//   anything else       → nothing changes (the pillars stay where they are, so the iPad's slider still works)
-//   the hands go away   → if they were raising the pillars, after IDLE_MS the layers snap back together
+// Webcam hands → the map. MediaPipe Hand Landmarker runs in the browser, no server. It reacts to two gestures only,
+// both with two open hands, so people walking past, waving or pointing do nothing:
+//   both palms up, lifted     → the pillars rise as far as the hands rise (like lifting something up)
+//   both palms down, lowered  → the pillars sink as far as the hands sink (like pressing it down)
+//   anything else             → nothing changes, and the pillars stay where they are (the iPad's slider still works)
+// Only lifting counts with the palms up, and only lowering with the palms down, so you can lift in several strokes:
+// lift, drop the hands, lift again. Two hands, not one, because which hand is which is then sure (the person's right
+// hand is on the right of the mirrored picture), and that is what tells the palm from the back of the hand.
 // Pictures are mirrored, so moving your right hand moves things to the right.
 // Any camera the browser sees works, including an Intel RealSense (its RGB camera shows up as a webcam).
 
@@ -38,20 +40,16 @@ async function loadLandmarker() {
   }
   throw new Error("no hand model");
 }
-const IDLE_MS = 700; // no hands this long → the layers snap back together (the screen's spring makes them bounce)
-const FOLLOW = 0.25; // how fast spread follows the hands (0–1 per frame); lower = smoother, slower
-const CLOSE = 0.2; // how fast the layers close once you let go
-const PULL = 1.4; // > 1: the first part of opening takes more effort, like pulling apart something that holds together
 const PINCH_ON = 0.22, PINCH_OFF = 0.38; // thumb–index gap as a share of the hand's size: closes below ON, opens above OFF
-const OPEN_HOLD = 250; // both hands must be open and facing each other this long (ms) before the pillars follow
-const FACING = 0.45; // how squarely each palm must face the other (1 = straight at it)
-const SAVED = "myeongdang-hands";
+const HOLD = 250; // both palms must point the same way this long (ms) before the hands move the pillars
+const UP = 0.5; // how squarely the palms must face up or down (1 = straight up or down)
+const GAIN = 2.2; // spread per picture height the hands move: lifting them by half the picture raises 0 → 1
+const SMOOTH = 0.4; // how fast the followed height of the hands catches up (0–1 per frame); lower = steadier
+const UPSIDE = 1; // if a camera reads palms up as down (the panel says which it sees), make this -1
 
 export type HandStatus = "off" | "loading" | "running" | "no-camera" | "error";
-export type SpreadAxis = "any" | "vertical"; // which distance between the palms opens the layers
-export type Calibration = { closed: number; open: number }; // palm distance, as a share of the camera width
 export type Point = { x: number; y: number }; // 0–1, mirrored
-export type HandView = { palms: Point[]; pinching: boolean[]; distance: number | null; spread: number; mode: string };
+export type HandView = { palms: Point[]; pinching: boolean[]; spread: number; mode: string };
 export type HandActions = {
   spread: (spread: number) => void;
   orbit: (turn: number, tilt: number) => void; // radians: turn around the map, tilt the view (+ = towards the side)
@@ -60,7 +58,6 @@ export type HandActions = {
   pick: (at: Point) => void;
 };
 
-const gap = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const gap3 = (a: NormalizedLandmark, b: NormalizedLandmark) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 // Palm centre: the wrist and the four knuckles.
 const palm = (hand: NormalizedLandmark[]) => {
@@ -82,49 +79,27 @@ function shapeOf(hand: NormalizedLandmark[], was: Shape | undefined): Shape {
 // Open, strictly: at least 3 of the 4 fingers stretched out (the tip well past the middle joint, from the wrist)
 const stretched = (hand: NormalizedLandmark[]) =>
   [[8, 6], [12, 10], [16, 14], [20, 18]].filter(([tip, joint]) => gap3(hand[tip], hand[0]) > gap3(hand[joint], hand[0]) * 1.12).length >= 3;
-// Which way the palm faces: across the palm (wrist → index knuckle × wrist → little-finger knuckle), as a unit vector
-function facing(hand: NormalizedLandmark[]) {
+// Which way the palm faces, up (−1) or down (+1), from the hand's 3D shape in metres (MediaPipe's world landmarks, y down).
+// Across the hand (wrist → index knuckle × wrist → little-finger knuckle) points out of the palm of a right hand
+// and out of the back of a left hand, so a left hand's is turned round.
+function palmUpDown(hand: Landmark[], right: boolean) {
   const a = [hand[5].x - hand[0].x, hand[5].y - hand[0].y, hand[5].z - hand[0].z];
   const b = [hand[17].x - hand[0].x, hand[17].y - hand[0].y, hand[17].z - hand[0].z];
   const n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-  const l = Math.hypot(n[0], n[1], n[2]) || 1;
-  return n.map((v) => v / l);
-}
-// Two palms face each other: they face opposite ways, and each along the line from one palm to the other
-// (a palm shown to the camera faces the camera, not the other hand, so it does not count)
-function palmsFace(a: NormalizedLandmark[], b: NormalizedLandmark[]) {
-  const na = facing(a), nb = facing(b);
-  const ca = palm(a), cb = palm(b);
-  const ux = (1 - cb.x) - (1 - ca.x), uy = cb.y - ca.y, ul = Math.hypot(ux, uy) || 1; // palm() is mirrored: back to the camera's x
-  const along = (n: number[]) => Math.abs((n[0] * ux + n[1] * uy) / ul);
-  const opposite = na[0] * nb[0] + na[1] * nb[1] + na[2] * nb[2];
-  return opposite < -0.2 && along(na) > FACING && along(nb) > FACING;
-}
-
-// Each way of spreading keeps its own calibration: side by side the palms travel further than one over the other.
-const savedKey = (axis: SpreadAxis) => (axis === "vertical" ? SAVED + "-vertical" : SAVED);
-const startCalibration = (axis: SpreadAxis): Calibration => (axis === "vertical" ? { closed: 0.08, open: 0.6 } : { closed: 0.12, open: 0.62 });
-function loadCalibration(axis: SpreadAxis): Calibration {
-  try {
-    const saved = JSON.parse(localStorage.getItem(savedKey(axis)) ?? "");
-    if (saved.open > saved.closed) return saved;
-  } catch {}
-  return startCalibration(axis);
+  return (n[1] / (Math.hypot(n[0], n[1], n[2]) || 1)) * (right ? 1 : -1) * UPSIDE;
 }
 
 export type Camera = { id: string; label: string };
 
-export function useHands(enabled: boolean, actions: HandActions, cameraId = "", axis: SpreadAxis = "any") {
+// current: the spread as it is now (the slider may have moved it), so the hands carry on from there
+export function useHands(enabled: boolean, actions: HandActions, cameraId = "", current = 0) {
   const video = useRef<HTMLVideoElement>(null);
   const [status, setStatus] = useState<HandStatus>("off");
-  const [view, setView] = useState<HandView>({ palms: [], pinching: [], distance: null, spread: 0, mode: "" });
-  const [calibration, setCalibration] = useState<Calibration>({ closed: 0.15, open: 0.75 });
+  const [view, setView] = useState<HandView>({ palms: [], pinching: [], spread: 0, mode: "" });
   const [cameras, setCameras] = useState<Camera[]>([]);
-  const cal = useRef(calibration), distance = useRef<number | null>(null), act = useRef(actions);
+  const act = useRef(actions), now = useRef(current);
   useEffect(() => { act.current = actions; }, [actions]);
-  const axisRef = useRef(axis);
-  useEffect(() => { axisRef.current = axis; }, [axis]);
-  useEffect(() => { const c = loadCalibration(axis); cal.current = c; setCalibration(c); }, [axis]);
+  useEffect(() => { now.current = current; }, [current]);
 
   useEffect(() => {
     if (!enabled) { setStatus("off"); return; }
@@ -151,45 +126,37 @@ export function useHands(enabled: boolean, actions: HandActions, cameraId = "", 
       if (stopped) return;
       setStatus("running");
 
-      let spread = 0, sent = -1, lastSeen = performance.now(), lastFrame = -1, lastView = 0;
-      let shapes: Shape[] = [], since = 0, raising = false; // since: when the right gesture started; raising: the hands are moving the pillars
+      let lastFrame = -1, lastView = 0, spread = 0;
+      let shapes: Shape[] = [], way: "up" | "down" | null = null, since = 0, height: number | null = null;
       const loop = () => {
         if (stopped) return;
         frame = requestAnimationFrame(loop);
         if (v.currentTime === lastFrame) return; // no new camera frame yet
         lastFrame = v.currentTime;
-        const now = performance.now();
-        const hands = landmarker!.detectForVideo(v, now).landmarks;
-        const order = hands.map((h) => ({ h, p: palm(h) })).sort((a, b) => a.p.x - b.p.x);
+        const t = performance.now();
+        const found = landmarker!.detectForVideo(v, t);
+        // Left to right in the mirrored picture: the person's left hand, then their right
+        const order = found.landmarks.map((h, k) => ({ h, w: found.worldLandmarks[k], p: palm(h) })).sort((a, b) => a.p.x - b.p.x);
         const palms = order.map((o) => o.p);
         shapes = order.map((o, j) => shapeOf(o.h, shapes[j]));
-        let d: number | null = null, mode = "";
 
-        // The one gesture: two hands, both open (not a fist, not pinching, fingers stretched), palms facing each other
-        const right = palms.length === 2 && shapes.every((s) => s === "open") && order.every((o) => stretched(o.h)) && palmsFace(order[0].h, order[1].h);
-        if (palms.length === 2) d = axisRef.current === "vertical" ? Math.abs(palms[0].y - palms[1].y) : gap(palms[0], palms[1]);
-        if (right) {
-          if (!since) since = now;
-          lastSeen = now;
-          if (now - since > OPEN_HOLD) {
-            const { closed, open } = cal.current;
-            spread += (Math.min(1, Math.max(0, (d! - closed) / (open - closed))) ** PULL - spread) * FOLLOW;
-            raising = true;
-            mode = "벌리기";
-          } else mode = "준비";
-        } else {
-          since = 0;
-          mode = palms.length === 2 ? "손바닥을 마주 보게 펴 주세요" : palms.length === 1 ? "두 손이 필요해요" : "";
-          // The hands that were raising the pillars went away: close, then leave the pillars to the slider
-          if (raising && now - lastSeen > IDLE_MS) {
-            spread += (0 - spread) * CLOSE;
-            if (spread < 0.003) { spread = 0; raising = false; }
-          }
-        }
-        distance.current = d;
-        if ((raising || right) && Math.abs(spread - sent) > 0.003) { act.current.spread(spread); sent = spread; }
-        if (!raising) sent = -1;
-        if (now - lastView > 100) { setView({ palms, pinching: shapes.map((s) => s === "pinch"), distance: d, spread, mode }); lastView = now; } // the preview, 10 times a second
+        // The gesture: two open hands (fingers stretched), both palms up or both down
+        const open = order.length === 2 && shapes.every((s) => s === "open") && order.every((o) => stretched(o.h) && o.w?.length);
+        const faces = open ? order.map((o, j) => palmUpDown(o.w, j === 1)) : [];
+        const seen: typeof way = open && faces.every((f) => f < -UP) ? "up" : open && faces.every((f) => f > UP) ? "down" : null;
+        if (seen !== way) { way = seen; since = t; height = null; spread = now.current; }
+        let mode = order.length === 2 ? (open ? "두 손바닥을 위로, 또는 아래로" : "두 손을 펴 주세요") : order.length === 1 ? "두 손이 필요해요" : "";
+        if (way && t - since > HOLD) {
+          const y = (palms[0].y + palms[1].y) / 2; // picture height, 0 top … 1 bottom
+          const was = height;
+          height = was === null ? y : was + (y - was) * SMOOTH;
+          const rise = was === null ? 0 : was - height; // > 0: the hands went up
+          if (way === "up" && rise > 0) spread = Math.min(1, spread + rise * GAIN);
+          if (way === "down" && rise < 0) spread = Math.max(0, spread + rise * GAIN);
+          if (Math.abs(spread - now.current) > 0.003) { act.current.spread(spread); now.current = spread; }
+          mode = way === "up" ? "손바닥 위로 · 올리면 솟아요" : "손바닥 아래로 · 내리면 내려가요";
+        } else if (way) mode = "준비";
+        if (t - lastView > 100) { setView({ palms, pinching: shapes.map((s) => s === "pinch"), spread: now.current, mode }); lastView = t; } // the preview, 10 times a second
       };
       loop();
     })().catch(() => setStatus("error"));
@@ -202,16 +169,5 @@ export function useHands(enabled: boolean, actions: HandActions, cameraId = "", 
     };
   }, [enabled, cameraId]);
 
-  // Hold the hands where "closed" or "open" should be, then call this.
-  const calibrate = (which: keyof Calibration) => {
-    if (distance.current === null) return false;
-    const next = { ...cal.current, [which]: distance.current };
-    if (next.open - next.closed < 0.05) return false; // too close together to tell apart
-    cal.current = next;
-    setCalibration(next);
-    localStorage.setItem(savedKey(axisRef.current), JSON.stringify(next));
-    return true;
-  };
-
-  return { video, status, view, calibration, calibrate, cameras };
+  return { video, status, view, cameras };
 }

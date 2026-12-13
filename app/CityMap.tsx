@@ -307,7 +307,7 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
             </div>
             <p className={styles.small}>
               서울과 같은 지도예요. 현실 땅 위에 실거래가가 기둥으로 솟아요. 땅 색 부분이 살기 값(풍수로 계산), 금색이 사기 값이에요.
-              두 손이나 마우스 휠, 아래 막대로 손을 벌리듯 기둥을 올리고, {city.area}을(를) 고르면 그곳의 살기 값과 사기 값이 보여요.
+              두 손바닥이나 마우스 휠, 아래 막대로 기둥을 올리고, {city.area}을(를) 고르면 그곳의 살기 값과 사기 값이 보여요.
             </p>
             <label className={styles.slider}>
               레이어 벌리기

@@ -470,12 +470,10 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
         m.visible = shown;
         // 보이지 않는 몫 is only drawn in lines, as if the counting could not fill it, and it flickers faintly
         if (p.tone === "other" && p.value >= 0) (m.material as THREE.Material).opacity = 0.55 + 0.4 * (0.5 + 0.5 * Math.sin(clock.elapsedTime * 2.2));
-        // Each part of the first tower, as it lifts off: wood for 살기, a coin for 사기, its own sound for 보이지 않는 몫
+        // Each part of the first tower, as it lifts off, one note higher than the last (sound.ts)
         if (j === 0 && shown && go > 0.5 && !rang.current[i]) {
           rang.current[i] = true;
-          if (p.tone === "live") sound.play("wood", { rate: p.value < 0 ? 0.7 : 0.85 + i * 0.05 });
-          else if (p.tone === "other") sound.play("unseen");
-          else sound.play("coin", { rate: p.value < 0 ? 0.75 : 0.9 + (i % 6) * 0.06 });
+          sound.part(p.tone, i);
         }
       });
       towers.list.forEach((t, j) => {
@@ -538,6 +536,10 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
       camera.position.copy(orbit.target).add(new THREE.Vector3().setFromSpherical(view));
       orbit.update();
     }
+
+    // Sound (sound.ts): the height of the pillars, and how the view moves (how far, which way it is turned)
+    sound.height(open.current);
+    if (orbit) { const v = camera.position.clone().sub(orbit.target); sound.view(v.length(), Math.atan2(v.x, v.z)); }
   });
 
   // ---- Picking: a click on a block or on the ground picks that 동 ------------------------
