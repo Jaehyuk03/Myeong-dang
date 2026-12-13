@@ -39,11 +39,9 @@ const SPLIT = 0.4; // world units between two parts of the tower, fully apart
 const FLOAT = 2.5; // world units the tower floats above its 동, fully apart: taken out of the map
 const MANY = 0.3; // with a line's several 동 taken apart, the other pillars are this much fainter still, so the towers stand out
 const DIM = 0.4; // how much of the rest of the map still shows while a 동 is taken apart
-const TWIN_X = -13.5; // world units left of the picked tower: the twin, past the 살기 parts' names
 const TWIN_W = 0.9; // the twin's width: small beside the picked tower (PIECE)
-// The view the screen opens with (the camera set below): its turn, its tilt from straight down and its distance.
-// The iPad's pose (Touch.tsx) is counted from here: turned 0, flat and size 1 on the iPad = this view.
-const THETA0 = Math.atan2(-1, 24), PHI0 = Math.acos(12 / Math.hypot(1, 12, 24)), DIST0 = Math.hypot(1, 12, 24);
+// The tilt (from straight down) of the view the screen opens with, before an iPad says otherwise
+const PHI0 = Math.acos(12 / Math.hypot(1, 12, 24));
 const LABEL = 0.95; // world units high, one line of a tower label: big, the screen is low-resolution
 const PILLAR = 7; // world units for the highest price, in the pillar styles (lower than the blocks: there are many more)
 
@@ -504,7 +502,7 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
       if (!p) glide.current--;
       const half = Math.tan(((camera as THREE.PerspectiveCamera).fov * Math.PI) / 360), aspect = 3.2; // the screen is 3.2 times wider than high
       const view = new THREE.Spherical().setFromVector3(camera.position.clone().sub(orbit.target));
-      let dist = 27, phi = 0.95, theta = p ? THETA0 + p.turn : view.theta;
+      let dist = 27, phi = 0.95, theta = p ? p.turn : view.theta;
       const right = () => new THREE.Vector3(Math.cos(theta), 0, -Math.sin(theta)), ahead = () => new THREE.Vector3(-Math.sin(theta), 0, -Math.cos(theta));
       if (towers) {
         const b = towers.box, one = towers.list.length === 1;
@@ -539,11 +537,12 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
           wantTarget.add(right().multiplyScalar((-(p.x - from.x) * WIDTH) / size)).add(ahead().multiplyScalar(((p.y - from.y) * WIDTH) / size));
         }
       } else if (p) {
-        // The iPad's pose: its size brings the view closer, its tilt leans the view to the side, and its move slides
-        // the map the same way on the screen (as shares of the map's longer side, WIDTH here)
+        // The iPad's pose, as it is: flat on the iPad = straight from above (a hair off, so north stays up), leaning
+        // back = from the side by the same angle, turned and sized the same. At size 1 all of the city fits the screen,
+        // as it fits the iPad. Its move slides the map the same way (as shares of the map's longer side, WIDTH here).
         const size = Math.max(0.2, p.size);
-        dist = DIST0 / size;
-        phi = PHI0 + (p.tilt * (1.42 - PHI0)) / 1.1;
+        dist = (Math.max(D / (2 * half), W / (2 * half * aspect)) * 1.08) / size;
+        phi = Math.min(1.45, Math.max(0.02, p.tilt));
         wantTarget.set(0, 2, 0).add(right().multiplyScalar((-p.x * WIDTH) / size)).add(ahead().multiplyScalar((p.y * WIDTH) / size));
       } else wantTarget.set(0, 2, 0);
       lastPose.current = p ? { ...p } : null;
@@ -663,12 +662,13 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
     return { parts: [...live, ...buy], live: sumAt, buy: sumAt, side };
   })();
   const [cx, cz] = towers?.list[0].centre ?? [0, 0];
-  // The twin's tower: where it stands (see the JSX), in world units, as the hands open
+  // The twin's tower: on its own 동, where that 동 really is, on the same scale as the picked tower, as the hands open
   const twinTower = (() => {
     const d = twin != null && mine && towers ? byArea.get(twin) : undefined;
     if (!d || !towers) return null;
-    const base = towers.list[0].base + FLOAT * o, live = d.live * towers.unit * o, buy = d.buy * towers.unit * o, gap = buy > 0.01 ? GAP * o : 0;
-    return { dong: d.dong, actual: d.actual, base, live, buy, gap, top: base + live + gap + buy };
+    const base = baseOf[d.dong] + FLOAT * o, live = d.live * towers.unit * o, buy = d.buy * towers.unit * o, gap = buy > 0.01 ? GAP * o : 0;
+    const [x, z] = shapeOf(d.dong).centre;
+    return { dong: d.dong, actual: d.actual, x, z, base, live, buy, gap, top: base + live + gap + buy };
   })();
 
   return (
@@ -734,24 +734,24 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
           <Tag lines={[areaName(mine.dong)]} position={[0, towerLabels.live, 0]} size={1.6} color={palette.mark} />
           <Tag lines={[`${tr(lang, "살기 값")} ${amount(mine.live)}`]} position={[-towerLabels.side, towerLabels.live, 0]} size={1.3} color={palette.live} anchor={[1, 0.5]} />
           <Tag lines={[`${tr(lang, "사기 값")} ${amount(mine.buy)}`]} position={[towerLabels.side, towerLabels.buy, 0]} size={1.3} color={palette.buy} anchor={[0, 0.5]} />
-          {/* The twin: a slim tower further left, on the same scale (its whole price is about this 동's 살기 값) */}
-          {twinTower && (
-            <>
-              <mesh position={[TWIN_X, twinTower.base + twinTower.live / 2, 0]} scale={[TWIN_W, Math.max(0.002, twinTower.live), TWIN_W]}>
-                <boxGeometry />
-                <meshLambertMaterial color={palette.live} />
-              </mesh>
-              {twinTower.buy > 0.01 && (
-                <mesh position={[TWIN_X, twinTower.base + twinTower.live + twinTower.gap + twinTower.buy / 2, 0]} scale={[TWIN_W, twinTower.buy, TWIN_W]}>
-                  <boxGeometry />
-                  <meshLambertMaterial color={palette.buy} />
-                </mesh>
-              )}
-              <Tag lines={[`${tr(lang, "쌍둥이")} · ${areaName(twinTower.dong)}`, `${tr(lang, "실거래가")} ${amount(twinTower.actual)}`]}
-                position={[TWIN_X, twinTower.top + 1.3, 0]} size={0.72} color={palette.mark} />
-            </>
-          )}
         </Billboard>
+      )}
+      {/* The twin: a slim tower standing on its own 동, a little see-through, so the picked tower stays the main one */}
+      {labelsOn && twinTower && (
+        <group position={[twinTower.x, 0, twinTower.z]}>
+          <mesh position={[0, twinTower.base + twinTower.live / 2, 0]} scale={[TWIN_W, Math.max(0.002, twinTower.live), TWIN_W]} renderOrder={9}>
+            <boxGeometry />
+            <meshLambertMaterial color={palette.live} transparent opacity={0.7} />
+          </mesh>
+          {twinTower.buy > 0.01 && (
+            <mesh position={[0, twinTower.base + twinTower.live + twinTower.gap + twinTower.buy / 2, 0]} scale={[TWIN_W, twinTower.buy, TWIN_W]} renderOrder={9}>
+              <boxGeometry />
+              <meshLambertMaterial color={palette.buy} transparent opacity={0.7} />
+            </mesh>
+          )}
+          <Tag lines={[`${tr(lang, "쌍둥이")} · ${areaName(twinTower.dong)}`, `${tr(lang, "실거래가")} ${amount(twinTower.actual)}`]}
+            position={[0, twinTower.top + 1.2, 0]} size={0.72} color={palette.mark} />
+        </group>
       )}
       {/* Several towers: each its name and 사기 값 on top */}
       {/* (every other one a little higher, so neighbours' tags do not cover each other) */}

@@ -10,10 +10,10 @@ import styles from "./help.module.css";
 //   iPad:   tap a number → the presenter's note opens on the iPad
 //   screen: the same item opens as a short card on the left, and the view moves to what it is about
 // Both devices share which item is open (MyeongdangMap.tsx, useShared "helpOpen").
-// The texts are here, in the order of the talk, about 6 minutes in all. Numbers in them come from the model, live (Facts).
+// The texts are here, in the order of the talk, about 6 and a half minutes in all; the last one is the message. Numbers in them come from the model, live (Facts).
 // A note: how long, what to do on the iPad, what to say; the rest is folded under "질문이 나오면" for questions.
 
-export type HelpId = "words" | "object" | "method" | "twin" | "other" | "blank";
+export type HelpId = "words" | "object" | "method" | "twin" | "other" | "blank" | "message";
 
 // The live numbers the texts use: the shown 동 (or Seoul's average when none is picked)
 export type Facts = {
@@ -213,7 +213,7 @@ export const HELP: Item[] = [
   {
     id: "blank",
     title: "선택 안 되는 곳",
-    time: "20초",
+    time: "15초",
     card: () => (
       <>
         <p>기둥이 없는 곳, 아이패드에서 어둡게 보이는 곳은 고를 수 없어요.</p>
@@ -222,10 +222,9 @@ export const HELP: Item[] = [
     ),
     note: (f) => (
       <>
-        <Do>말한 뒤 설명 모드를 끄고, 아이패드를 관객에게 넘겨요.</Do>
+        <Do>말한 뒤 7번으로.</Do>
         <Say lines={[
           <>기둥이 없는 곳은 최근 두 달 거래가 3건이 안 된 동입니다. 값을 지어내지 않고, 실제로 팔린 곳만 보여 줍니다.</>,
-          <>이제 직접 해 보세요. 두 손바닥으로 기둥을 들어 올리고, 아이패드로 동네를 골라 보세요.</>,
         ]} />
         <More title={MORE}>
           <ul>
@@ -236,9 +235,32 @@ export const HELP: Item[] = [
       </>
     ),
   },
+  {
+    id: "message",
+    title: "명당은 어디인가",
+    time: "40초",
+    card: (f) => (
+      <>
+        <p className={styles.big}>우리가 명당이라 부르는 곳은<br />살기 좋은 땅일까요, 사기 좋은 땅일까요?</p>
+        <p>서울 평균, 집값의 <Buy f={f}>{f.avgBuyShare}%</Buy>는 <Buy f={f}>사기 값</Buy>입니다.</p>
+        <p>땅은 그대로인데, 값은 사고파는 사람들의 기대 위에 쌓입니다.</p>
+      </>
+    ),
+    note: (f) => (
+      <>
+        <Do>서울 전체의 기둥이 다 솟아 있어요. 말한 뒤 설명 모드를 끄고, 아이패드를 관객에게 넘겨요.</Do>
+        <Say lines={[
+          <>명당은 원래 살기 좋은 땅이었습니다. 이 작품은 오늘 서울의 집값으로, 그 땅의 값을 다시 재 보았습니다.</>,
+          <>서울 평균, 집값의 {f.avgBuyShare}%는 살기 때문이 아니라 사고팔기 때문에 붙은 값이었습니다. 그 일부는 데이터로도 보이지 않는 몫이었습니다.</>,
+          <>그래서 묻고 싶습니다. 우리가 명당이라 부르는 곳은, 살기 좋은 땅일까요, 사기 좋은 땅일까요?</>,
+          <>이제 직접 해 보세요. 두 손바닥으로 기둥을 들어 올리고, 아이패드로 여러분이 사는 동네를 골라 보세요.</>,
+        ]} />
+      </>
+    ),
+  },
 ];
 
-// The same six in English (the "EN/한" button). Facts come in English then (money as ₩, "Seoul average").
+// The same seven in English (the "EN/한" button). Facts come in English then (money as ₩, "Seoul average").
 const EN: Record<HelpId, Text> = {
   words: {
     title: "Living value · Buying value",
@@ -395,7 +417,7 @@ const EN: Record<HelpId, Text> = {
   },
   blank: {
     title: "Places you cannot pick",
-    time: "20 s",
+    time: "15 s",
     card: () => (
       <>
         <p>Where there are no pillars, and what is dark on the iPad, cannot be picked.</p>
@@ -404,10 +426,9 @@ const EN: Record<HelpId, Text> = {
     ),
     note: (f) => (
       <>
-        <Do>Then turn the presentation mode off and hand the iPad to the audience.</Do>
+        <Do>Then go on to 7.</Do>
         <Say lines={[
           <>Where there are no pillars, fewer than 3 homes sold in the last two months. No price is made up: only places that really sold are shown.</>,
-          <>Now, try it yourself. Lift the pillars with both palms, and pick a neighbourhood on the iPad.</>,
         ]} />
         <More title={MORE_EN}>
           <ul>
@@ -415,6 +436,28 @@ const EN: Record<HelpId, Text> = {
             <li>Sales are fetched again every minute. As new ones come in, more 동 can be picked.</li>
           </ul>
         </More>
+      </>
+    ),
+  },
+  message: {
+    title: "Where is myeongdang?",
+    time: "40 s",
+    card: (f) => (
+      <>
+        <p className={styles.big}>The places we call myeongdang:<br />good land to live on, or good land to buy?</p>
+        <p>On Seoul&rsquo;s average, <Buy f={f}>{f.avgBuyShare}%</Buy> of a home&rsquo;s price is <Buy f={f}>buying value</Buy>.</p>
+        <p>The land stays as it is; the price is stacked on the hopes of those who buy and sell.</p>
+      </>
+    ),
+    note: (f) => (
+      <>
+        <Do>All of Seoul&rsquo;s pillars stand. Then turn the presentation mode off and hand the iPad to the audience.</Do>
+        <Say lines={[
+          <>Myeongdang once meant land that is good to live on. This work measured that land again, with today&rsquo;s prices in Seoul.</>,
+          <>On average, {f.avgBuyShare}% of a home&rsquo;s price comes not from living but from buying and selling. Part of it cannot be seen even in the data.</>,
+          <>So I want to ask: the places we call myeongdang, are they good land to live on, or good land to buy?</>,
+          <>Now, try it yourself. Lift the pillars with both palms, and pick the neighbourhood you live in on the iPad.</>,
+        ]} />
       </>
     ),
   },
@@ -468,7 +511,7 @@ export function HelpNote({ id, facts, onClose, lang = "ko" }: { id: HelpId; fact
 export function HelpCard({ id, facts, lang = "ko" }: { id: HelpId; facts: Facts; lang?: Lang }) {
   const item = textOf(id, lang);
   return (
-    <aside className={styles.card} key={id}>
+    <aside className={`${styles.card} ${id === "message" ? styles.message : ""}`} key={id}>
       <h2><span className={styles.no}>?</span>{item.title}</h2>
       {item.card(facts)}
     </aside>

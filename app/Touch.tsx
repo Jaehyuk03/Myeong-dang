@@ -66,7 +66,7 @@ export function TouchMap({ areas, model, palette, picked, route, onPick, onRoute
     for (const a of areas) for (const [lon, lat] of a.ring as Ring) {
       west = Math.min(west, lon); east = Math.max(east, lon); south = Math.min(south, lat); north = Math.max(north, lat);
     }
-    const kx = Math.cos((((south + north) / 2) * Math.PI) / 180), pad = 40, free = size.w * (1 - room);
+    const kx = Math.cos((((south + north) / 2) * Math.PI) / 180), pad = 28, free = size.w * (1 - room);
     const scale = Math.min((free - 2 * pad) / ((east - west) * kx || 1), (size.h - 2 * pad) / (north - south || 1));
     const ox = (free - (east - west) * kx * scale) / 2, oy = (size.h - (north - south) * scale) / 2;
     const toPx = (lon: number, lat: number): [number, number] => [ox + (lon - west) * kx * scale, oy + (north - lat) * scale];
@@ -397,6 +397,53 @@ export function Section({ route, model, money, areaName, palette, big = false, l
   );
 }
 
+// One picked area, as one thick bar: 살기 값 below, 사기 값 on top, each part named beside its own block.
+// Like the cross-section of a line (Section), but for one place, so the bar is as tall and wide as the panel allows.
+export function OneBar({ model, area, money, palette, mark, lang = "ko" }: {
+  model: PriceModel; area: number; money: (x: number) => string; palette: Palette; mark?: React.ReactNode; lang?: Lang;
+}) {
+  const d = model.dongs.find((x) => x.dong === area);
+  if (!d) return null;
+  const sign = (x: number) => (x >= 0 ? `+${money(x)}` : `−${money(-x)}`);
+  const lines = (side: "live" | "buy") => [
+    ...(side === "live" ? [{ label: tr(lang, "기본 땅값"), text: money(model.base) }] : []),
+    ...model.features.flatMap((f, j) => (f.side === side ? [{ label: tr(lang, f.label), text: sign(d.parts[j]) }] : [])),
+    ...(side === "buy" ? [{ label: tr(lang, "보이지 않는 몫"), text: sign(d.other) }] : []),
+  ];
+  const W = 600, top = 70, bar = 470, x0 = 40, w = 150, gap = 6, row = 27;
+  const hb = (d.buy / d.actual) * bar, hl = bar - hb;
+  // Each block's words start at its top; the 살기 words never start before the 사기 words end
+  const buyAt = top + 6, buyLines = lines("buy"), liveLines = lines("live");
+  const liveAt = Math.max(top + hb + gap + 6, buyAt + (buyLines.length + 1) * row + 10);
+  const H = Math.max(top + bar + gap + 20, liveAt + (liveLines.length + 1) * row + 10);
+  const words = (at: number, title: string, color: string, list: { label: string; text: string }[]) => (
+    <g>
+      <text x={x0 + w + 28} y={at + 20} fill={color} fontSize={26} fontWeight={700}>{title}</text>
+      {list.map((l, k) => (
+        <g key={k} fontSize={21} fill={color} opacity={0.85}>
+          <text x={x0 + w + 40} y={at + 20 + (k + 1) * row}>{l.label}</text>
+          <text x={W - 10} y={at + 20 + (k + 1) * row} textAnchor="end">{l.text}</text>
+        </g>
+      ))}
+    </g>
+  );
+  return (
+    <div className={styles.section}>
+      <p>
+        {mark}{tr(lang, "실거래가")} <b>{money(d.actual)}</b> ={" "}
+        <span style={{ color: palette.live }}>{tr(lang, "살기")} {money(d.live)}</span> + <span style={{ color: palette.buy }}>{tr(lang, "사기")} {money(d.buy)} ({Math.round((d.buy / d.actual) * 100)}%)</span>
+      </p>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ aspectRatio: `${W} / ${H}` }}>
+        <text x={x0 + w / 2} y={top - 16} fill={palette.ink} fontSize={30} fontWeight={700} textAnchor="middle">{money(d.actual)}</text>
+        <rect x={x0} y={top} width={w} height={hb} fill={palette.buy} />
+        <rect x={x0} y={top + hb + gap} width={w} height={hl} fill={palette.live} />
+        {words(buyAt, `${tr(lang, "사기 값")} ${money(d.buy)}`, palette.buy, buyLines)}
+        {words(liveAt, `${tr(lang, "살기 값")} ${money(d.live)}`, palette.live, liveLines)}
+      </svg>
+    </div>
+  );
+}
+
 // The whole iPad in touch mode: the map fills it; what was picked floats over it on the right, see-through.
 export function TouchPanel({ title, top, areas, model, palette, picked, route, spread, onSpread, hands, onPick, onRoute, onPose, areaName, label, money, link, water, marks, lang = "ko" }: {
   title: string;
@@ -418,7 +465,7 @@ export function TouchPanel({ title, top, areas, model, palette, picked, route, s
   link?: React.ReactNode;
   water?: Water | null;
   // Presentation mode (Help.tsx): the numbered circles, and the twin line under the bars
-  marks?: Partial<Record<"actual" | "live" | "other" | "spread" | "hint" | "twin", React.ReactNode>>;
+  marks?: Partial<Record<"actual" | "live" | "other" | "spread" | "hint" | "twin" | "title", React.ReactNode>>;
   lang?: Lang;
 }) {
   const en = lang === "en";
@@ -427,7 +474,7 @@ export function TouchPanel({ title, top, areas, model, palette, picked, route, s
   return (
     <main className={styles.touchView} style={{ background: palette.bg }}>
       {areas.length ? (
-        <TouchMap areas={areas} model={model} palette={palette} picked={picked} route={route} room={0.36}
+        <TouchMap areas={areas} model={model} palette={palette} picked={picked} route={route} room={0.3}
           onPick={(k) => { onRoute(null); onPick(k); }} onRoute={(r) => { onPick(null); onRoute(r); }}
           onPose={onPose} areaName={short} water={water} />
       ) : <p className={styles.touchLoading}>{tr(lang, "지도 불러오는 중…")}</p>}
@@ -452,7 +499,7 @@ export function TouchPanel({ title, top, areas, model, palette, picked, route, s
       </div>
       <aside className={styles.touchSide}>
         <div className={styles.touchSideBody}>
-        <h1>{title}{route && marks?.actual}</h1>
+        <h1>{title}{marks?.title}{route && marks?.actual}</h1>
         {!model ? (
           <p className={styles.small}>{tr(lang, "실거래 모델을 기다리는 중…")}</p>
         ) : route ? (
@@ -462,8 +509,12 @@ export function TouchPanel({ title, top, areas, model, palette, picked, route, s
         ) : (
           <>
             <h2>{mine ? areaName(mine.dong) : tr(lang, "평균")}</h2>
-            <Breakdown model={model} area={picked} money={money} palette={palette} className={styles.partBars}
-              marks={marks && { actual: marks.actual, live: marks.live, other: marks.other }} lang={lang} />
+            {mine ? (
+              <OneBar model={model} area={mine.dong} money={money} palette={palette} mark={marks && <>{marks.actual}{marks.live}{marks.other}</>} lang={lang} />
+            ) : (
+              <Breakdown model={model} area={picked} money={money} palette={palette} className={styles.partBars}
+                marks={marks && { actual: marks.actual, live: marks.live, other: marks.other }} lang={lang} />
+            )}
             {marks?.twin}
             {!mine && <p className={styles.small}>{en ? "Tap a place on the map, or draw a line with your finger. The darker the gold, the bigger the buying share of the price." : "지도에서 동네를 톡 누르거나, 손가락으로 쓱 그어 보세요. 진할수록 값에서 사기 몫이 커요."}</p>}
           </>

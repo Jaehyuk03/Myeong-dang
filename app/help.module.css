@@ -189,3 +189,15 @@
 .more summary {
   cursor: pointer;
 }
+
+/* The last card, the message: in the middle of the screen, bigger */
+.card.message {
+  top: 50%;
+  left: 50%;
+  width: 46%;
+  transform: translate(-50%, -50%);
+  padding: 1.4em 2em;
+  text-align: center;
+  font-size: clamp(15px, 1.3vw, 28px);
+  animation: none;
+}

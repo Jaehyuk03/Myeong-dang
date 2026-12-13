@@ -11,10 +11,12 @@ import { Breakdown } from "./Layers";
 import { Section, TouchPanel, routeSummary, type Pose, type Route } from "./Touch";
 import { CityPicker } from "./CityPicker";
 import { sound } from "./sound";
+import { music, MUSIC, type Music } from "./music";
 import type { GapControl } from "./Gap";
 import { useHands, type HandActions, type HandStatus, type Point } from "./hands";
 import { useShared, useSync, type Role } from "./sync";
-import { PALETTES } from "./palettes";
+import { PALETTES, SEOUL_PALETTES } from "./palettes";
+import { romanize, withRoman } from "./roman";
 import { cellValues, eok84, priceModel, twinOf, type Feature, type TwinMethod } from "./price";
 import { CRITERIA, computeScores, totalScore, type CriterionKey, type Scores, type Weights } from "./fengshui";
 import { districtOfCells, loadDistricts, loadDongs, loadStreetMap, type District } from "./modern";
@@ -112,9 +114,9 @@ function spearman(a: number[], b: number[]) {
 
 // The cities, in the order of the city switcher (Seoul in the middle), and each one's colours (palettes.ts)
 // [city, name, a line about it]
-const CITY_NAMES: ["seoul" | CityKey, string, string][] = [["nyc", "뉴욕", "NEW YORK · 미국"], ["seoul", "서울", "SEOUL · 한국"], ["london", "런던", "LONDON · 영국"]];
-const CITY_NAMES_EN: ["seoul" | CityKey, string, string][] = [["nyc", "New York", "NEW YORK · USA"], ["seoul", "Seoul", "SEOUL · KOREA"], ["london", "London", "LONDON · UK"]];
-const CITY_PALETTE: Record<"seoul" | CityKey, number> = { seoul: 1, nyc: 5, london: 6 };
+const CITY_NAMES: ["seoul" | CityKey, string, string][] = [["nyc", "뉴욕", "NEW YORK · 미국"], ["seoul", "서울", "SEOUL · 한국"], ["daejeon", "대전", "DAEJEON · 한국"], ["london", "런던", "LONDON · 영국"]];
+const CITY_NAMES_EN: ["seoul" | CityKey, string, string][] = [["nyc", "New York", "NEW YORK · USA"], ["seoul", "Seoul", "SEOUL · KOREA"], ["daejeon", "Daejeon", "DAEJEON · KOREA"], ["london", "London", "LONDON · UK"]];
+const CITY_PALETTE: Record<"seoul" | CityKey, number> = { seoul: 0, nyc: 5, london: 6, daejeon: 7 }; // Seoul: one of SEOUL_PALETTES; the others fixed
 
 const money = (manwon: number) => (manwon >= 10000 ? `${(manwon / 10000).toFixed(1)}억` : `${manwon.toLocaleString()}만`);
 
@@ -209,7 +211,8 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   const [cityPick, setCityPick] = useShared<number | null>(sync, "cityPick", null);
   // Each city its own colours (palettes.ts): Seoul 백자 · 금, New York dollar green, London bus red. The round theme button changes the shown city's.
   const [cityPalette, setCityPalette] = useShared<Record<"seoul" | CityKey, number>>(sync, "cityPalette", CITY_PALETTE);
-  const paletteNo = cityPalette[city] ?? CITY_PALETTE[city];
+  const seoulNo = cityPalette.seoul ?? CITY_PALETTE.seoul;
+  const paletteNo = city === "seoul" && SEOUL_PALETTES.includes(seoulNo) ? seoulNo : CITY_PALETTE[city];
   const setPaletteNo = (k: number) => setCityPalette({ ...cityPalette, [city]: k });
   const [gapPick, setGapPick] = useShared<number | null>(sync, "gapPick", null); // picked 동 in the 살기 · 사기 view
   // A line drawn on the iPad's touch map: every area it crosses (Touch.tsx). One pick or one line, never both.
@@ -248,6 +251,11 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
     return () => { clearTimeout(t); window.removeEventListener("pointerdown", any); };
   }, [role]);
   // The height of the pillars and the moving view sound from the 3D view itself (Blocks.tsx); picks and lines here
+  // Background music (music.ts): chosen with the ♪ button, on any device; played on the screen (and the laptop alone)
+  const [bgm, setBgm] = useShared<Music>(sync, "bgm", "off");
+  const [bgmOpen, setBgmOpen] = useState(false);
+  useEffect(() => { if (role !== "ipad") music.set(bgm); }, [bgm, role]);
+  useEffect(() => () => music.set("off"), []);
 
   // The satellite photo is loaded the first time it is turned on (about 100 tiles through /api/satellite).
   const wantSatellite = !!show.satellite;
@@ -271,14 +279,18 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
       })
       .catch((e) => setError(String(e)));
     fetch("/schools.json").then((r) => r.json()).then(setSchools);
-    setStatus("지하철·상가 정보를 실시간으로 받는 중… (처음엔 30초쯤)");
-    fetch("/api/myeongdang?data=places")
+    // Places and sales: first the files saved by `pnpm save:cities` (public/data), so the map is ready in seconds.
+    // The screen and the iPad keep them for the whole demo (the numbers do not change); the laptop alone then also
+    // asks for new sales every minute. Without saved files, the live APIs (places take about a minute).
+    const saved = (name: string, live: string) => fetch(`/data/seoul-${name}.json`).then((r) => (r.ok ? r : fetch(live)));
+    setStatus("지하철·상가 정보를 불러오는 중…");
+    saved("places", "/api/myeongdang?data=places")
       .then((r) => r.json())
       .then((d) => (d.error ? setStatus("현대 데이터 오류: " + d.error) : (setPlaces(d), setStatus(""))))
       .catch((e) => setStatus("현대 데이터 오류: " + String(e)));
 
-    const loadDeals = () =>
-      fetch("/api/myeongdang?data=deals")
+    const loadDeals = (first = false) =>
+      (first ? saved("deals", "/api/myeongdang?data=deals") : fetch("/api/myeongdang?data=deals"))
         .then((r) => r.json())
         .then((d: { fetchedAt: string; deals: Deal[]; error?: string }) => {
           if (d.error) return;
@@ -295,10 +307,11 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
           setDealsAt(d.fetchedAt);
         })
         .catch(() => {});
-    loadDeals();
-    const timer = setInterval(loadDeals, DEALS_EVERY);
+    loadDeals(true);
+    if (role !== "solo") return;
+    const timer = setInterval(() => loadDeals(), DEALS_EVERY);
     return () => clearInterval(timer);
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const mo: ModernScores | null = useMemo(
     () => (terrain && fs && places && schools ? computeModern(terrain, fs, places, schools) : null),
@@ -486,6 +499,9 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   const dear = (dong: number) => (city === "seoul" ? dearness.get(dong) ?? 0.5 : 0.5);
   useEffect(() => { if (role !== "ipad" && gapPick != null) sound.pick(dear(gapPick)); }, [gapPick, role]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (role !== "ipad" && cityPick != null) sound.pick(0.5); }, [cityPick, role]);
+  // Another city: a short flight (not when the page opens)
+  const firstCity = useRef(true);
+  useEffect(() => { if (firstCity.current) { firstCity.current = false; return; } if (role !== "ipad") sound.fly(); }, [city]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (role !== "ipad" && route) sound.line(route.runs.map((r) => dear(r.dong))); }, [route, role]); // eslint-disable-line react-hooks/exhaustive-deps
   // Each 100 m cell's own 살기 값 and price (cellValues in price.ts), for the finer pillar styles
   const cells = useMemo(() => {
@@ -497,6 +513,9 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
     actual: new Map(model?.dongs.map((d) => [d.dong, d.actual]) ?? []),
   }), [model]);
   const dongName = (k: number) => (dongs[k] ? `${districts.find((g) => g.code === dongs[k].code.slice(0, 5))?.name ?? ""} ${dongs[k].name}` : ""); // "" until the 동 have loaded
+  // In English the Korean name stays, with the 동 in Latin letters beside it (roman.ts): "강남구 압구정동 (Apgujeong-dong)"
+  const shownName = (k: number) => (en ? withRoman(dongName(k)) : dongName(k));
+  const shortName = (k: number) => (dongs[k] ? (en ? `${dongs[k].name} ${romanize(dongs[k].name)}` : dongs[k].name) : "");
   nameOf.current = city !== "seoul" ? () => "" : (k) => (gapMaps.actual.has(k) ? `${dongName(k)} · 집으면 선택` : `${dongName(k)} · 거래 부족`);
   const gapMine = model?.dongs.find((d) => d.dong === gapPick) ?? null;
   const gapTwin = model && gapMine ? twinOf(model, gapMine.dong, TWIN) : null; // a 동 this 동's 살기 값 could buy
@@ -539,7 +558,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
     if (helpOpen === id) { setHelpOpen(null); return; }
     setHelpOpen(id);
     setSpread(1);
-    if (id === "object" || id === "blank") pickOne(null);
+    if (id === "object" || id === "blank" || id === "message") pickOne(null);
     else if (id !== "words" && gapPick == null && model?.dongs.length) {
       pickOne(model.dongs.reduce((a, b) => (b.actual > a.actual ? b : a)).dong);
     }
@@ -552,10 +571,10 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
     const actual = v((x) => x.actual), live = v((x) => x.live), other = v((x) => x.other);
     const signed = (x: number) => (x >= 0 ? `+${money(x)}` : `−${money(-x)}`);
     return {
-      name: d ? dongName(d.dong) : en ? "Seoul average" : "서울 평균",
+      name: d ? shownName(d.dong) : en ? "Seoul average" : "서울 평균",
       actual: money(actual), live: money(live), buy: money(actual - live), other: signed(other),
       buyShare: Math.round(((actual - live) / actual) * 100), otherShare: Math.round((other / actual) * 100),
-      twin: d && gapTwin ? { name: dongName(gapTwin.dong), actual: money(gapTwin.actual), share: Math.round((gapTwin.buy / gapTwin.actual) * 100) } : null,
+      twin: d && gapTwin ? { name: shownName(gapTwin.dong), actual: money(gapTwin.actual), share: Math.round((gapTwin.buy / gapTwin.actual) * 100) } : null,
       avgBuyShare: Math.round((1 - avg((x) => x.live) / avg((x) => x.actual)) * 100),
       deals: model.deals, r2: Math.round(model.r2 * 100), dongs: dongs.length, priced: all.length,
       strongest: model.coefficients.filter((c) => c.side !== "집").sort((a, b) => Math.abs(b.percent) - Math.abs(a.percent)).slice(0, 5)
@@ -576,10 +595,20 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const paletteList = paletteOpen && (
     <div className={styles.palettes}>
-      {PALETTES.map((p, k) => (
-        <button key={p.name} className={paletteNo === k ? styles.active : ""} onClick={() => setPaletteNo(k)}>
+      {SEOUL_PALETTES.map((k) => PALETTES[k]).map((p, j) => (
+        <button key={p.name} className={paletteNo === SEOUL_PALETTES[j] ? styles.active : ""} onClick={() => setPaletteNo(SEOUL_PALETTES[j])}>
           <i style={{ background: p.live }} /><i style={{ background: p.buy }} /><i style={{ background: p.mark }} /><i style={{ background: p.water }} />
-          <span>{p.name}</span>
+          <span>{en ? p.en : p.name}</span>
+        </button>
+      ))}
+    </div>
+  );
+
+  const bgmList = bgmOpen && (
+    <div className={styles.palettes}>
+      {MUSIC.map((m) => (
+        <button key={m.key} className={bgm === m.key ? styles.active : ""} onClick={() => setBgm(m.key)}>
+          <span>{en ? m.en : m.ko}</span>
         </button>
       ))}
     </div>
@@ -630,12 +659,16 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   const handsDock = (
     <div className={styles.handsDock}>
       {touchShown ? <div className={styles.handsCornerWrap}>{handsBox}</div> : handsBox}
-      {paletteList}
-      {/* Round buttons: the colour theme (this city's 살기 and 사기 colours) and the hands */}
+      {city === "seoul" && paletteList}
+      {bgmList}
+      {/* Round buttons: the colour theme (Seoul only: its 살기 and 사기 colours) and the hands */}
       <div className={styles.roundDock}>
-        <button className={`${styles.roundButton} ${paletteOpen ? styles.active : ""}`} onClick={() => setPaletteOpen(!paletteOpen)} aria-label="색 테마">
-          <i className={styles.themeIcon} style={{ background: `linear-gradient(90deg, ${palette.live} 50%, ${palette.buy} 50%)` }} />
-        </button>
+        <button className={`${styles.roundButton} ${bgmOpen || bgm !== "off" ? styles.active : ""}`} onClick={() => { setBgmOpen(!bgmOpen); setPaletteOpen(false); }} aria-label={en ? "Background music" : "배경음"}>♪</button>
+        {city === "seoul" && (
+          <button className={`${styles.roundButton} ${paletteOpen ? styles.active : ""}`} onClick={() => { setPaletteOpen(!paletteOpen); setBgmOpen(false); }} aria-label="색 테마">
+            <i className={styles.themeIcon} style={{ background: `linear-gradient(90deg, ${palette.live} 50%, ${palette.buy} 50%)` }} />
+          </button>
+        )}
         {!touchShown && <button className={`${styles.roundButton} ${handsOn ? styles.active : ""}`} onClick={() => setHandsOn(!handsOn)} aria-label={handsOn ? "손 인식 끄기" : "손 인식 켜기"}>✋</button>}
         {city === "seoul" && <HelpToggle on={help} onToggle={toggleHelp} className={styles.roundButton} />}
         <button className={`${styles.roundButton} ${styles.langButton}`} onClick={() => setLang(en ? "ko" : "en")} aria-label={en ? "한국어로" : "In English"}>
@@ -668,10 +701,10 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
       <>
         <TouchPanel title={en ? "Myeong-dang · Seoul" : "명당 · 서울"} top={cityPicker} lang={lang} areas={dongs} model={model} palette={palette}
           picked={gapPick} route={route} spread={spread} onSpread={setSpread} hands={handsButton} onPick={setGapPick} onRoute={setRoute}
-          onPose={posePhone} areaName={dongName} label={(k) => dongs[k]?.name ?? ""} money={money} link={link}
+          onPose={posePhone} areaName={shownName} label={(k) => dongs[k]?.name ?? ""} money={money} link={link}
           water={terrain && fs ? { mask: fs.isWater, cols: terrain.cols, rows: terrain.rows, bounds: terrain.bounds } : null}
           marks={helpHere ? {
-            actual: dot("words"), spread: dot("object"), live: dot("method"), other: dot("other"), hint: dot("blank"),
+            actual: dot("words"), spread: dot("object"), live: dot("method"), other: dot("other"), hint: dot("blank"), title: dot("message"),
             twin: (
               <p className={styles.small}>
                 {dot("twin")}{en ? "Twin 동" : "쌍둥이 동"}{facts?.twin ? ` · ${facts.twin.name} ${facts.twin.actual}` : en ? " · pick a 동 to see it" : " · 동을 고르면 보여요"}
@@ -702,7 +735,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
             cellDong && fsTotal && model && (
               <Blocks terrain={terrain} isWater={fs.isWater} cellArea={cellDong} areas={dongs} model={model} money={money} lang={lang} twin={gapTwin?.dong ?? null}
                 spread={spread} onSpread={wheelSpread} palette={palette} picked={gapPick} onPick={pickOne} control={gapControl}
-                groundMap={show.satellite ? satelliteMap : null} areaName={(k) => dongs[k].name} columns={COLUMNS} buyLook={BUY_LOOK} cells={cells} route={route} pose={pose} />
+                groundMap={show.satellite ? satelliteMap : null} areaName={shortName} columns={COLUMNS} buyLook={BUY_LOOK} cells={cells} route={route} pose={pose} />
             )
           ) : exploded ? (
             <Exploded terrain={terrain} sheets={sheets} onHoverChange={setHoverSheet}
@@ -737,12 +770,12 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
           <div style={{ ...(role === "screen" || framePreview ? SCREEN_FRAME : { position: "absolute", inset: 0 }), pointerEvents: "none" }}>
             {route && (
               <div className={styles.sectionScreen}>
-                <Section route={route} model={m} money={money} areaName={(k) => dongs[k].name} palette={palette} big lang={lang} />
+                <Section route={route} model={m} money={money} areaName={shortName} palette={palette} big lang={lang} />
               </div>
             )}
             <p className={`${styles.formula} ${helpHere && helpOpen === "words" ? helpStyles.focus : ""}`}
               style={en && role === "screen" ? { fontSize: "clamp(16px, 1.7vw, 34px)" } : undefined /* English runs longer */}>
-              <span>{along ? (en ? `Drawn line · ${along.count} 동 average` : `그은 선 · 동 ${along.count}곳 평균`) : gapMine ? dongName(gapMine.dong) : en ? "Seoul average" : "서울 평균"} · 84㎡</span>
+              <span>{along ? (en ? `Drawn line · ${along.count} 동 average` : `그은 선 · 동 ${along.count}곳 평균`) : gapMine ? shownName(gapMine.dong) : en ? "Seoul average" : "서울 평균"} · 84㎡</span>
               {tr(lang, "실거래가")} <b>{money(actual * s)}</b> − <span style={{ color: palette.live }}>{tr(lang, "살기 값")} <b>{money(live * s)}</b>{dot("twin")}</span>
               {" = "}<span style={{ color: palette.buy }}>{tr(lang, "사기 값")} <b>{money(buy * s)}</b> ({Math.round((buy / actual) * 100 * s)}%)</span>
               {dot("words")}
@@ -752,6 +785,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
             {dot("method", { position: "absolute", left: "62%", top: "68%" })}
             {dot("other", { position: "absolute", left: "63%", top: "23%" })}
             {dot("blank", { position: "absolute", left: "76%", top: "82%" })}
+            {dot("message", { position: "absolute", left: "49%", top: "45%" })}
             {helpHere && helpOpen && facts && <HelpCard id={helpOpen} facts={facts} lang={lang} />}
           </div>
         );
@@ -767,6 +801,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
           <button className={styles.active}>서울</button>
           <button onClick={() => chooseCity("nyc")}>뉴욕</button>
           <button onClick={() => chooseCity("london")}>런던</button>
+          <button onClick={() => chooseCity("daejeon")}>대전</button>
         </div>
         {role === "solo" && (
           <label className={styles.toggle}>
