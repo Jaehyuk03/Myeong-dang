@@ -12,6 +12,9 @@ import type * as ToneLib from "tone";
 //   동 고르기          a bell, higher for a dearer 동. Then, as its tower stacks up, one note per part climbing with
 //                     it: wood for the 살기 parts, metal for the 사기 parts, and nothing for the 보이지 않는 몫.
 //   선 긋기            the 동 on the line, played in order from left to right, each as high as it is dear.
+//   도시 바꾸기         a flight: the cabin's two-note chime, then a jet passing from left to right, its roar rising
+//                     as it takes off and falling as it flies away (lower, like a plane gone by), and a soft chime
+//                     to land in the new city.
 // Notes come from a five-note scale (궁 상 각 치 우), so any order of them sounds settled.
 // Browsers let sound out only after a click or a tap: the screen shows "소리 켜기" until then.
 // ENABLED = false turns all of it off (and the button).
@@ -67,7 +70,20 @@ function build(T: Tone) {
     modulationEnvelope: { attack: 0.002, decay: 0.2, sustain: 0, release: 0.2 },
   }).connect(echo);
 
-  return { hum, humTone, live, shimmer, buy, wind, windPan, windTone, bell, bellPan, wood, metal };
+  // 도시 바꾸기: a jet (brown noise for the roar, a sawtooth for the turbine's whine) and the cabin chime
+  const jet = new T.Gain(0).connect(space);
+  const jetPan = new T.Panner(-1).connect(jet);
+  const roar = new T.Filter({ type: "lowpass", frequency: 200, Q: 0.5 }).connect(jetPan);
+  new T.Noise({ type: "brown", volume: 6 }).connect(roar).start();
+  const whineTone = new T.Filter({ type: "bandpass", frequency: 1200, Q: 6 }).connect(jetPan);
+  const whine = new T.Oscillator({ frequency: 400, type: "sawtooth", volume: -26 }).connect(whineTone);
+  whine.start();
+  const chime = new T.PolySynth(T.Synth, {
+    oscillator: { type: "sine" }, volume: -10,
+    envelope: { attack: 0.005, decay: 1.4, sustain: 0, release: 1.4 },
+  }).connect(space);
+
+  return { hum, humTone, live, shimmer, buy, wind, windPan, windTone, bell, bellPan, wood, metal, jet, jetPan, roar, whine, whineTone, chime };
 }
 
 // How things moved since the last frame (for the hum and the wind)
@@ -134,6 +150,24 @@ export const sound = {
     if (!nodes || !Tone || Tone.getContext().state !== "running" || tone === "other") return; // the unseen share is silent
     if (tone === "live") nodes.wood.triggerAttackRelease(note(i, 220), 0.2, Tone.now(), 0.6);
     else nodes.metal.triggerAttackRelease(note(i, 440), 0.4, Tone.now(), 0.5);
+  },
+
+  // Another city: a short flight (about 5 s)
+  fly() {
+    if (!nodes || !Tone || Tone.getContext().state !== "running") return;
+    const n = nodes, at = Tone.now();
+    // the cabin chime: high, then lower ("ding-dong")
+    n.chime.triggerAttackRelease(880, 0.8, at, 0.6);
+    n.chime.triggerAttackRelease(698.5, 1.2, at + 0.45, 0.6);
+    // the jet: comes in on the left, roars up as it takes off, passes over to the right and fades, pitch falling
+    const go = at + 0.6;
+    n.jet.gain.cancelScheduledValues(go).setValueAtTime(0, go).linearRampToValueAtTime(0.9, go + 2).linearRampToValueAtTime(0.6, go + 3).linearRampToValueAtTime(0, go + 5);
+    n.jetPan.pan.cancelScheduledValues(go).setValueAtTime(-0.9, go).linearRampToValueAtTime(0.9, go + 4.5);
+    n.roar.frequency.cancelScheduledValues(go).setValueAtTime(200, go).exponentialRampToValueAtTime(1400, go + 2.2).exponentialRampToValueAtTime(350, go + 5);
+    n.whine.frequency.cancelScheduledValues(go).setValueAtTime(400, go).exponentialRampToValueAtTime(1500, go + 2.2).exponentialRampToValueAtTime(700, go + 5);
+    n.whineTone.frequency.cancelScheduledValues(go).setValueAtTime(800, go).exponentialRampToValueAtTime(3000, go + 2.2).exponentialRampToValueAtTime(1200, go + 5);
+    // landing: one soft low chime
+    n.chime.triggerAttackRelease(523.3, 1.4, go + 4.6, 0.35);
   },
 
   // A line is drawn: its 동 in order (0 = cheapest … 1 = dearest), played left to right

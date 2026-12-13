@@ -6,7 +6,7 @@ import type { Bounds } from "./terrain";
 //   centres = the business districts, for 일자리 (jobs)
 //   waterBelow = flat ground lower than this (m) counts as river or sea (see fengshui.ts)
 
-export type CityKey = "nyc" | "london";
+export type CityKey = "nyc" | "london" | "daejeon";
 
 export type City = {
   key: CityKey;
@@ -19,9 +19,12 @@ export type City = {
   money: (x: number) => string;
   centres: { name: string; lat: number; lon: number; weight: number }[];
   sources: string;
+  unit?: string; // what one price is (default: one home); 대전: an 84㎡ flat, as in Seoul
+  savedOnly?: boolean; // only the saved files (made by a script, not by /api/city): no "실시간으로 다시 받기"
 };
 
 const usd = (x: number) => (x >= 1e6 ? `$${(x / 1e6).toFixed(2)}M` : `$${Math.round(x / 1000)}K`);
+const eok = (x: number) => `${(x / 1e8).toFixed(1)}억`; // won → 억, like Seoul
 const gbp = (x: number) => (x >= 1e6 ? `£${(x / 1e6).toFixed(2)}M` : `£${Math.round(x / 1000)}K`);
 
 export const CITIES: Record<CityKey, City> = {
@@ -56,5 +59,23 @@ export const CITIES: Record<CityKey, City> = {
       { name: "Canary Wharf", lat: 51.5054, lon: -0.0235, weight: 0.85 },
     ],
     sources: "HM Land Registry Price Paid (최근 6개월, 매달 갱신) · postcodes.io · ONS ward 경계 · TfL 지하철·엘리자베스선 · 지형: AWS Terrarium",
+  },
+  daejeon: {
+    key: "daejeon",
+    name: "대전",
+    place: "현실 대전",
+    area: "행정동",
+    bounds: { west: 127.24, east: 127.56, south: 36.18, north: 36.5 },
+    waterBelow: 1, // 갑천 · 유등천 · 대전천 lie well above the sea: found by their flow, as in London
+    far: 1.05,
+    money: eok, // an 84㎡ price, as in Seoul
+    centres: [
+      { name: "둔산 (정부대전청사 · 시청)", lat: 36.3504, lon: 127.3845, weight: 1 },
+      { name: "대덕연구단지", lat: 36.3746, lon: 127.3653, weight: 0.85 },
+      { name: "원도심 (대전역 · 중앙로)", lat: 36.3289, lon: 127.4275, weight: 0.7 },
+    ],
+    sources: "국토교통부 아파트 매매 실거래가 (data.go.kr, 최근 6개월, 84㎡로 환산) · 행정동 경계 (통계청, vuski/admdongkor) · 도시철도·대전역 (OpenStreetMap) · 지형: AWS Terrarium",
+    unit: "84㎡",
+    savedOnly: true,
   },
 };

@@ -4,9 +4,10 @@ import { FilesetResolver, HandLandmarker, type Landmark, type NormalizedLandmark
 import { useEffect, useRef, useState } from "react";
 
 // Webcam hands → the map. MediaPipe Hand Landmarker runs in the browser, no server. It reacts to two gestures only,
-// both with two open hands, so people walking past, waving or pointing do nothing:
-//   both palms up, lifted     → the pillars rise as far as the hands rise (like lifting something up)
-//   both palms down, lowered  → the pillars sink as far as the hands sink (like pressing it down)
+// both with two hands that are not fists, so people walking past, waving or pointing do nothing:
+//   palms up, lifted     → the pillars rise as far as the hands rise (like lifting something up)
+//   palms down, lowered  → the pillars sink as far as the hands sink (like pressing it down)
+// (kept loose on purpose: two stretched fingers count as open, and the two palms only need to face up or down on average)
 //   anything else             → nothing changes, and the pillars stay where they are (the iPad's slider still works)
 // Only lifting counts with the palms up, and only lowering with the palms down, so you can lift in several strokes:
 // lift, drop the hands, lift again. Two hands, not one, because which hand is which is then sure (the person's right
@@ -33,6 +34,10 @@ async function loadLandmarker() {
         baseOptions: { modelAssetPath: source.model, delegate: "GPU" },
         runningMode: "VIDEO",
         numHands: 2,
+        // a little easier than the defaults (0.5), so hands further away or half turned are still found
+        minHandDetectionConfidence: 0.4,
+        minHandPresenceConfidence: 0.4,
+        minTrackingConfidence: 0.4,
       });
     } catch (e) {
       if (k === SOURCES.length - 1) throw e;
@@ -41,9 +46,9 @@ async function loadLandmarker() {
   throw new Error("no hand model");
 }
 const PINCH_ON = 0.22, PINCH_OFF = 0.38; // thumb–index gap as a share of the hand's size: closes below ON, opens above OFF
-const HOLD = 250; // both palms must point the same way this long (ms) before the hands move the pillars
-const UP = 0.5; // how squarely the palms must face up or down (1 = straight up or down)
-const GAIN = 2.2; // spread per picture height the hands move: lifting them by half the picture raises 0 → 1
+const HOLD = 150; // the palms must point the same way this long (ms) before the hands move the pillars
+const UP = 0.25; // how squarely the palms must face up or down, on average over both hands (1 = straight up or down)
+const GAIN = 3; // spread per picture height the hands move: lifting them by a third of the picture raises 0 → 1
 const SMOOTH = 0.4; // how fast the followed height of the hands catches up (0–1 per frame); lower = steadier
 const UPSIDE = 1; // if a camera reads palms up as down (the panel says which it sees), make this -1
 
@@ -76,9 +81,9 @@ function shapeOf(hand: NormalizedLandmark[], was: Shape | undefined): Shape {
   return curled >= (was === "fist" ? 2 : 3) ? "fist" : "open";
 }
 
-// Open, strictly: at least 3 of the 4 fingers stretched out (the tip well past the middle joint, from the wrist)
+// Open, loosely: at least 2 of the 4 fingers stretched out (the tip past the middle joint, from the wrist)
 const stretched = (hand: NormalizedLandmark[]) =>
-  [[8, 6], [12, 10], [16, 14], [20, 18]].filter(([tip, joint]) => gap3(hand[tip], hand[0]) > gap3(hand[joint], hand[0]) * 1.12).length >= 3;
+  [[8, 6], [12, 10], [16, 14], [20, 18]].filter(([tip, joint]) => gap3(hand[tip], hand[0]) > gap3(hand[joint], hand[0]) * 1.05).length >= 2;
 // Which way the palm faces, up (−1) or down (+1), from the hand's 3D shape in metres (MediaPipe's world landmarks, y down).
 // Across the hand (wrist → index knuckle × wrist → little-finger knuckle) points out of the palm of a right hand
 // and out of the back of a left hand, so a left hand's is turned round.
@@ -140,10 +145,11 @@ export function useHands(enabled: boolean, actions: HandActions, cameraId = "", 
         const palms = order.map((o) => o.p);
         shapes = order.map((o, j) => shapeOf(o.h, shapes[j]));
 
-        // The gesture: two open hands (fingers stretched), both palms up or both down
-        const open = order.length === 2 && shapes.every((s) => s === "open") && order.every((o) => stretched(o.h) && o.w?.length);
+        // The gesture: two hands, not fists (a few fingers stretched is enough), the palms up or down on average
+        const open = order.length === 2 && shapes.every((s) => s !== "fist") && order.every((o) => stretched(o.h) && o.w?.length);
         const faces = open ? order.map((o, j) => palmUpDown(o.w, j === 1)) : [];
-        const seen: typeof way = open && faces.every((f) => f < -UP) ? "up" : open && faces.every((f) => f > UP) ? "down" : null;
+        const face = faces.length ? (faces[0] + faces[1]) / 2 : 0;
+        const seen: typeof way = open && face < -UP ? "up" : open && face > UP ? "down" : null;
         if (seen !== way) { way = seen; since = t; height = null; spread = now.current; }
         let mode = order.length === 2 ? (open ? "두 손바닥을 위로, 또는 아래로" : "두 손을 펴 주세요") : order.length === 1 ? "두 손이 필요해요" : "";
         if (way && t - since > HOLD) {

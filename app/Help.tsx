@@ -158,7 +158,7 @@ export const HELP: Item[] = [
     ) : <p>동을 하나 고르면, 그 동의 살기 값으로 살 수 있는 동네가 나와요.</p>,
     note: (f) => (
       <>
-        <Do>탑 왼쪽의 작은 탑을 가리키며.</Do>
+        <Do>쌍둥이 동 자리에 선 작은 탑을 가리키며. 화면 밖이면 아이패드에서 세 손가락으로 옮겨요.</Do>
         {f.twin ? (
           <Say lines={[
             <>{f.name}의 살기 값 {f.live}로 실제로 살 수 있는 동네가 있습니다. {f.twin.name}, 실거래가 {f.twin.actual}입니다.</>,
@@ -364,7 +364,7 @@ const EN: Record<HelpId, Text> = {
     ) : <p>Pick a 동, and the place its living value could buy appears.</p>,
     note: (f) => (
       <>
-        <Do>Point at the small tower left of the tower.</Do>
+        <Do>Point at the small tower standing on the twin 동. If it is off the screen, move the map with three fingers on the iPad.</Do>
         {f.twin ? (
           <Say lines={[
             <>With {f.name}&rsquo;s living value of {f.live}, you could really buy in {f.twin.name}, where homes sell for {f.twin.actual}.</>,

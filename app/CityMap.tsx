@@ -281,7 +281,7 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
               </div>
             )}
             <p className={styles.formula}>
-              <span>{along ? (en ? `Drawn line · ${along.count} places average` : `그은 선 · ${along.count}곳 평균`) : mine ? areaName[mine.dong] : en ? `${cityName} average` : `${city.name} 평균`} · {en ? "one home" : "한 채"}</span>
+              <span>{along ? (en ? `Drawn line · ${along.count} places average` : `그은 선 · ${along.count}곳 평균`) : mine ? areaName[mine.dong] : en ? `${cityName} average` : `${city.name} 평균`} · {city.unit ?? (en ? "one home" : "한 채")}</span>
               {tr(lang, "실거래가")} <b>{city.money(actual * s)}</b> − <span style={{ color: palette.live }}>{tr(lang, "살기 값")} <b>{city.money(lv * s)}</b></span>
               {" = "}<span style={{ color: palette.buy }}>{tr(lang, "사기 값")} <b>{city.money(buy * s)}</b> ({Math.round((buy / actual) * 100 * s)}%)</span>
             </p>
@@ -305,6 +305,7 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
               <button onClick={() => goTo("seoul")}>서울</button>
               <button className={city.key === "nyc" ? styles.active : ""} onClick={() => goTo("nyc")}>뉴욕</button>
               <button className={city.key === "london" ? styles.active : ""} onClick={() => goTo("london")}>런던</button>
+              <button className={city.key === "daejeon" ? styles.active : ""} onClick={() => goTo("daejeon")}>대전</button>
             </div>
             <p className={styles.small}>
               서울과 같은 지도예요. 현실 땅 위에 실거래가가 기둥으로 솟아요. 땅 색 부분이 살기 값(풍수로 계산), 금색이 사기 값이에요.
@@ -326,7 +327,7 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
                   <li>살기 값 = 땅(풍수 다섯 기준·물가·남향)은 그대로, 역세권·일자리만 {city.name}의 평범한 곳 수준으로 낮춘 값.</li>
                   <li>사기 값 = 실거래가 − 살기 값.</li>
                 </ol>
-                <h2>{mine ? `${areaName[mine.dong]} · 거래 ${mine.deals}건` : `${city.name} 평균`} · 한 채</h2>
+                <h2>{mine ? `${areaName[mine.dong]} · 거래 ${mine.deals}건` : `${city.name} 평균`} · {city.unit ?? "한 채"}</h2>
                 <Breakdown model={model} area={pick} money={city.money} palette={palette} className={styles.partBars} />
               </div>
             )}
@@ -341,17 +342,19 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
                 </ul>
                 <p className={styles.small}>
                   값을 더 쳐주는 풍수: {percent("살기", 1)}. 깎는 풍수: {percent("살기", -1)}. 사기 조건: {percent("사기", 1)}.
-                  등기 자료에 면적이 없어서 ㎡당이 아니라 한 채 값으로 계산했어요. 학군·생활 조건은 아직 없어요.
+                  {city.unit ? "실거래가를 84㎡ 값으로 바꿔 계산했어요." : "등기 자료에 면적이 없어서 ㎡당이 아니라 한 채 값으로 계산했어요."} 학군·생활 조건은 아직 없어요.
                 </p>
               </>
             )}
             <p className={styles.small}>
               데이터: {live ? "실시간 API" : `저장본 (${savedAt || "…"} 받음)`} · {city.sources}
             </p>
-            <div className={styles.tabs}>
-              <button className={live ? "" : styles.active} onClick={() => setLive(false)}>저장된 데이터</button>
-              <button className={live ? styles.active : ""} onClick={() => setLive(true)}>실시간으로 다시 받기</button>
-            </div>
+            {!city.savedOnly && (
+              <div className={styles.tabs}>
+                <button className={live ? "" : styles.active} onClick={() => setLive(false)}>저장된 데이터</button>
+                <button className={live ? styles.active : ""} onClick={() => setLive(true)}>실시간으로 다시 받기</button>
+              </div>
+            )}
           </>
         )}
       </aside>}
@@ -360,7 +363,7 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
       {role !== "screen" && panelOpen && model && (
         <aside className={`${styles.panel} ${styles.right}`}>
           <h2>사기 비율이 높은 곳 → 낮은 곳</h2>
-          <p className={styles.small}>한 채 실거래가 · 막대 = 살기 | 사기</p>
+          <p className={styles.small}>{city.unit ?? "한 채"} 실거래가 · 막대 = 살기 | 사기</p>
           <ul className={styles.gapList}>
             {ranking.map((d) => (
               <li key={d.dong} className={pick === d.dong ? styles.active : ""} onClick={() => pickOne(d.dong)}>

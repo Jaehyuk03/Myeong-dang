@@ -5,13 +5,15 @@
 
 import type { Terrain } from "./terrain";
 
+// (saved in public/data by `pnpm save:cities`; if a saved file is missing, from GitHub)
 const BASE = "https://raw.githubusercontent.com/southkorea/seoul-maps/master/kostat/2013/json/";
 
 // One area (구 or 동). The first 5 digits of a 동 code are its 구 code.
 export type District = { name: string; code: string; ring: [number, number][] }; // ring = [lon, lat] points
 
-async function loadAreas(file: string): Promise<District[]> {
-  const json = await (await fetch(BASE + file)).json();
+async function loadAreas(file: string, saved: string): Promise<District[]> {
+  const res = await fetch(`/data/${saved}.json`);
+  const json = await (res.ok ? res : await fetch(BASE + file)).json();
   return json.features.map(
     (f: { properties: { name: string; code: string }; geometry: { coordinates: [number, number][][] } }) => ({
       name: f.properties.name,
@@ -20,8 +22,8 @@ async function loadAreas(file: string): Promise<District[]> {
     }),
   );
 }
-export const loadDistricts = () => loadAreas("seoul_municipalities_geo_simple.json"); // 25 구
-export const loadDongs = () => loadAreas("seoul_submunicipalities_geo_simple.json"); // 423 동
+export const loadDistricts = () => loadAreas("seoul_municipalities_geo_simple.json", "seoul-gu"); // 25 구
+export const loadDongs = () => loadAreas("seoul_submunicipalities_geo_simple.json", "seoul-dongs"); // 423 동
 
 // Which area each grid cell belongs to (-1 = outside Seoul).
 export function districtOfCells(t: Terrain, districts: District[]): Int16Array {

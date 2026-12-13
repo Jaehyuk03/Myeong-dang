@@ -13,7 +13,14 @@ A 3D map of Seoul that splits each 동's apartment price into a 살기 값 (what
 pnpm install
 pnpm dev
 ```
-Open http://localhost:3000 (the laptop alone: map and panels together). The first load of places takes ~30 s (data.go.kr allows few calls per second).
+Open http://localhost:3000 (the laptop alone: map and panels together).
+
+### 저장된 데이터 (데모용)
+- 모든 도시는 `public/data`에 저장해 둔 파일로 바로 열려요. 실시간 API(서울 상가 정보는 1분쯤 걸려요)는 기다리지 않아요.
+- 스크린과 아이패드는 데모 내내 저장본만 써서 숫자가 바뀌지 않아요. 노트북 혼자(`/`)일 때만 서울 실거래가를 1분마다 새로 받아요.
+- 데모 전에 새로 받기:
+  1. `pnpm dev:mobile`을 켜 둔 채로 `pnpm save:cities` → 서울(상가·지하철, 실거래가, 구·동 경계), 뉴욕, 런던.
+  2. `node scripts/save-daejeon.mjs` → 대전 (서버 없이, 4분쯤).
 
 ## 전시: 스크린 + 아이패드 (`pnpm dev:mobile`)
 두 기기가 같은 설정을 나눠 써요. 스크린은 지도만, 아이패드는 패널과 카메라(손 인식)만 보여요.
@@ -39,7 +46,7 @@ Open http://localhost:3000 (the laptop alone: map and panels together). The firs
 - 경고 넘어가기와 카메라 허용은 아이패드마다 한 번만 하면 돼요.
 - 아이패드나 스크린을 새로고침해도, 이미 켜져 있는 쪽의 설정(탭, 벌림, 고른 동 등)을 그대로 이어받아요.
 - 스크린의 3D 지도는 아이패드 지도를 그대로 따라가요: 아이패드에서 평평하면 스크린도 바로 위에서, 기울이면 같은 각도로, 돌리고 키우고 옮기는 것도 같이 움직여요. 동을 고르면 그 동의 탑을 옆에서 봐요.
-- 손 제스처는 아이패드 카메라로 읽고, 스크린의 기둥이 움직여요. 두 손을 펴고 손바닥을 위로 한 채 들어 올리면 기둥이 솟고, 손바닥을 아래로 뒤집어 내리면 내려가요. 여러 번 나눠 올려도 돼요. 그 밖의 손 모양에는 반응하지 않아요.
+- 손 제스처는 아이패드 카메라로 읽고, 스크린의 기둥이 움직여요. 두 손을 펴고 손바닥을 위로 한 채 들어 올리면 기둥이 솟고, 손바닥을 아래로 뒤집어 내리면 내려가요. 여러 번 나눠 올려도 돼요. 조건은 느슨해요: 손가락 두 개만 펴져도, 두 손바닥이 평균으로 위(아래)를 향하면 돼요. 주먹에는 반응하지 않아요.
 
 ### 발표 모드 (`app/Help.tsx`)
 - 아이패드 오른쪽 아래 둥근 **?** 버튼으로 켜고 꺼요. 켜지면 빨간 ?, 꺼지면 회색 ?에 사선(/)이 그어져요. 서울에서만 보여요.
@@ -71,6 +78,7 @@ Open http://localhost:3000 (the laptop alone: map and panels together). The firs
   - 돌리기·확대: 바람 소리. 가까이 갈수록 높아지고, 도는 쪽으로 소리가 흘러가요. 빨리 움직일수록 커요.
   - 동 고르기: 종소리. 비싼 동일수록 높아요. 탑이 쌓일 때 조각마다 한 음씩 올라가요. 살기 조각은 나무, 사기 조각은 쇠, 보이지 않는 몫은 소리가 없어요.
   - 선 긋기: 선 위의 동을 왼쪽부터 차례로, 비싼 만큼 높은 음으로 연주해요.
+  - 도시 바꾸기: 기내 안내음(딩-동) 뒤에 제트기가 왼쪽에서 오른쪽으로 지나가요. 이륙하며 커지고, 멀어지며 낮아져요. 도착하면 낮은 종이 한 번 울려요.
 - 끄려면 `ENABLED`를 `false`로 바꿔요.
 - 배경음 (`app/music.ts`): 오른쪽 아래 ♪ 버튼에서 골라요. 스크린(과 노트북 단독 화면)에서만 나요. 효과음과 같은 다섯 음(E F# A B C#) 위에 있어 부딪히지 않아요.
   - 대금 · 정악: 대금 같은 숨 섞인 소리가 음 아래에서 밀어 올려(시김새) 흔들며(농음) 길게 불고, 생황 같은 5도 화음이 깔려요. 평조.
@@ -79,12 +87,13 @@ Open http://localhost:3000 (the laptop alone: map and panels together). The firs
 
 ### 색 (`app/palettes.ts`)
 - 서울만 색을 바꿀 수 있어요(오른쪽 아래 둥근 색 버튼). 단청에서 가져온 네 가지와 오방 · 청황: 뇌록과 석간주, 삼청과 장단, 양록과 석황, 군청과 주홍. 살기는 처마의 차가운 색(녹·청), 사기는 따뜻한 색(적·황)이에요.
-- 뉴욕(강철과 달러)과 런던(돌과 버스)은 고정이에요.
+- 뉴욕(강철과 달러), 런던(돌과 버스), 대전(한밭과 과학)은 고정이에요.
 
 ### 쌍둥이 동
-- 동 하나를 고르고 탑이 서면, 탑 왼쪽에 쌍둥이 동(그 동의 살기 값으로 살 수 있는 동)이 작은 탑으로 같은 축척에 서요.
+- 동 하나를 고르고 탑이 서면, 쌍둥이 동(그 동의 살기 값으로 살 수 있는 동)이 실제 그 동 자리에 작은 탑으로 같은 축척에 서요. 고른 탑보다 가늘고 살짝 투명해요.
 
 ## How it works
+- Other cities (`app/CityMap.tsx`, `app/cities.ts`): New York, London and 대전 on the same three layers. 대전: 행정동 borders (통계청, vuski/admdongkor), 국토교통부 apartment sales of the last 6 months (data.go.kr, as an 84㎡ price), each placed at its 법정동 (looked up on OpenStreetMap), 도시철도 1호선 and 대전역 · 서대전역 (OpenStreetMap). Saved only (`scripts/save-daejeon.mjs`).
 - `app/fengshui.ts`: 간룡 · 장풍 · 득수 · 정혈 · 좌향 from elevation (`app/terrain.ts`, AWS Terrarium tiles).
 - `app/api/myeongdang/route.ts` calls the APIs live: subway stations and apartment sales (서울 열린데이터광장 `subwayStationMaster`, `tbLnOpendataRtmsV`), academies, hospitals, clinics, marts (소상공인 상가(상권)정보). Places are kept in server memory for an hour; sales are fetched fresh every call.
 - `app/capital.ts`: 일자리 (distance to 강남 · 광화문 · 여의도), 역세권, 학군 (academies + `public/schools.json` from the 전국초중등학교위치표준데이터 CSV, which has no API), 한강·남향, 생활.
