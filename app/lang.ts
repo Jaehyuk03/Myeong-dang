@@ -22,7 +22,7 @@ const EN: Record<string, string> = {
   "일자리": "Jobs",
   "역세권": "Subway",
   "학군": "Schools",
-  "설명 안 되는 몫": "Unexplained",
+  "보이지 않는 몫": "Unseen",
   "고른 동 · 쌍둥이": "Picked · twin",
   "쌍둥이": "Twin",
   "평균": "Average",

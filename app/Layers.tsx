@@ -81,7 +81,7 @@ export function Layers({ terrain, isWater, cellArea, areas, model, money, spread
     list.push({ key: "base", label: "기본 땅값", group: "live", value: (k) => (byArea.has(k) ? model.base : NaN) });
     model.features.forEach((f, j) => { if (f.side === "live") list.push({ key: f.key, label: f.label, group: "live", value: part(j) }); });
     model.features.forEach((f, j) => { if (f.side === "buy") list.push({ key: f.key, label: f.label, group: "buy", value: part(j) }); });
-    list.push({ key: "other", label: "설명 안 되는 몫", group: "buy", value: (k) => byArea.get(k)?.other ?? NaN });
+    list.push({ key: "other", label: "보이지 않는 몫", group: "buy", value: (k) => byArea.get(k)?.other ?? NaN });
     list.push({ key: "top", label: "실거래가", group: "top", value: (k) => byArea.get(k)?.actual ?? NaN });
     return list;
   }, [model, byArea, place]);
@@ -428,7 +428,7 @@ export function Breakdown({ model, area, money, palette, className, marks, lang 
       {model.features.map((f, j) => f.side === "live" && row(f.key, f.label, v((x) => x.parts[j]), palette.live, sign(v((x) => x.parts[j])), true))}
       {row("buy", "사기 값", v((x) => x.buy), palette.buy, money(v((x) => x.buy)))}
       {model.features.map((f, j) => f.side === "buy" && row(f.key, f.label, v((x) => x.parts[j]), palette.buy, sign(v((x) => x.parts[j])), true))}
-      {row("other", "설명 안 되는 몫", v((x) => x.other), palette.buy, sign(v((x) => x.other)), true)}
+      {row("other", "보이지 않는 몫", v((x) => x.other), palette.buy, sign(v((x) => x.other)), true)}
     </ul>
   );
 }

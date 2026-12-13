@@ -22,7 +22,7 @@ import { tr, type Lang } from "./lang";
 //                    Block height = money, on one scale for the whole city, so fully open shows the real ratio.
 //   a picked 동    → the view moves in on it and the rest of the map goes see-through. With the hands open its column
 //                    comes apart where it stands, into a tower of its parts, each on the one before:
-//                    기본 땅값 + the 살기 parts = 살기 값, then the 사기 parts + 설명 안 되는 몫 = 사기 값.
+//                    기본 땅값 + the 살기 parts = 살기 값, then the 사기 parts + 보이지 않는 몫 = 사기 값.
 //   a drawn line   → the same for every 동 it crosses, all at once: one view that holds them all, a tower on each
 //                    (on one scale, so they compare), each with its name and 사기 값.
 //
@@ -337,7 +337,7 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
       const parts: Piece[] = [{ label: "기본 땅값", value: model.base, tone: "live" }];
       model.features.forEach((f, j) => { if (f.side === "live") parts.push({ label: f.label, value: d.parts[j], tone: "live" }); });
       model.features.forEach((f, j) => { if (f.side === "buy") parts.push({ label: f.label, value: d.parts[j], tone: "buy" }); });
-      parts.push({ label: "설명 안 되는 몫", value: d.other, tone: "other" });
+      parts.push({ label: "보이지 않는 몫", value: d.other, tone: "other" });
       // Each part starts where the one before ended (a part below 0 steps back down). 사기 parts sit one GAP higher.
       let sum = 0, high = d.actual;
       const laid = parts.map((p) => {
@@ -464,13 +464,13 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
         m.position.set(t.centre[0], t.base + (towers.float * go + p.from * unit + p.lift * GAP + i * towers.split * go) * e, t.centre[1]);
         m.scale.set(wide, Math.max(0.002, (p.to - p.from) * unit * e), wide);
         m.visible = shown;
-        // 설명 안 되는 몫 breathes: there and not quite there, a value without a body
-        if (p.tone === "other" && p.value >= 0) (m.material as THREE.MeshLambertMaterial).opacity = 0.3 + 0.35 * (0.5 + 0.5 * Math.sin(clock.elapsedTime * 2.2));
-        // Each part of the first tower, as it lifts off: wood for 살기, a coin for 사기, wind for 설명 안 되는 몫
+        // 보이지 않는 몫 is only drawn in lines, as if the counting could not fill it, and it flickers faintly
+        if (p.tone === "other" && p.value >= 0) (m.material as THREE.Material).opacity = 0.55 + 0.4 * (0.5 + 0.5 * Math.sin(clock.elapsedTime * 2.2));
+        // Each part of the first tower, as it lifts off: wood for 살기, a coin for 사기, its own sound for 보이지 않는 몫
         if (j === 0 && shown && go > 0.5 && !rang.current[i]) {
           rang.current[i] = true;
           if (p.tone === "live") sound.play("wood", { rate: p.value < 0 ? 0.7 : 0.85 + i * 0.05 });
-          else if (p.tone === "other") sound.play("turn", { rate: 0.7 });
+          else if (p.tone === "other") sound.play("unseen");
           else sound.play("coin", { rate: p.value < 0 ? 0.75 : 0.9 + (i % 6) * 0.06 });
         }
       });
@@ -663,8 +663,11 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
           {p.value < 0 ? (
             // A part that makes this 동 cheaper: an empty box going down
             <meshBasicMaterial color={palette.ink} wireframe transparent opacity={0.5} />
+          ) : p.tone === "other" ? (
+            // 보이지 않는 몫: a box of lines only, in the 사기 colour, never filled in
+            <meshBasicMaterial color={palette.buy} wireframe transparent opacity={0.9} />
           ) : (
-            <meshLambertMaterial color={toneColor(p)} transparent opacity={p.tone === "other" ? 0.55 : 1} />
+            <meshLambertMaterial color={toneColor(p)} />
           )}
         </mesh>
       ))}

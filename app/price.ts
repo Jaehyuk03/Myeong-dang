@@ -11,7 +11,7 @@
 //
 //   살기 값 = the price the model gives this 동's land if its 사기 features were as plain as a
 //            plain 동 in Seoul (the lowest 10% of the 동 with sales).
-//   사기 값 = the real (like-for-like) price − 살기 값: the 사기 features and everything unexplained.
+//   사기 값 = the real (like-for-like) price − 살기 값: the 사기 features and everything unexplained (보이지 않는 몫).
 //
 // For the layer stack, each price is also split into parts that add up exactly:
 //   real price = base + Σ 살기 parts (살기 값) + Σ 사기 parts + other (사기 값)

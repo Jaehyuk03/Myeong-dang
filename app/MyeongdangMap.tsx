@@ -542,7 +542,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
     }
   };
   const toggleHelp = () => { setHelp(!help); setHelpOpen(null); };
-  useEffect(() => { if (role !== "ipad" && helpOpen) sound.play("pick"); }, [helpOpen, role]);
+  useEffect(() => { if (role !== "ipad" && helpOpen) sound.play("card"); }, [helpOpen, role]);
   const facts: Facts | null = model ? (() => {
     const all = model.dongs, d = gapMine;
     const avg = (f: (x: (typeof all)[number]) => number) => all.reduce((t, x) => t + f(x), 0) / (all.length || 1);
