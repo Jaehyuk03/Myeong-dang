@@ -916,56 +916,86 @@
   position: static;
 }
 
-/* The city switcher: a drum of names, the chosen one in front (CityPicker.tsx) */
+/* The city switcher: names on a wheel that follows the finger, the chosen one sharp in the middle (CityPicker.tsx) */
 .cityPicker {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto 260px auto;
   align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  border-radius: 999px;
-  background: rgba(10, 12, 16, 0.55);
+  padding: 6px 10px 8px;
+  border-radius: 22px;
+  background: rgba(10, 12, 16, 0.5);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
 }
 
 .cityArrow {
-  width: 40px;
+  width: 36px;
   height: 44px;
   border: 0;
   background: none;
   color: #fff;
-  font-size: 34px;
+  font-size: 32px;
   line-height: 1;
+  opacity: 0.7;
   cursor: pointer;
 }
 
-.cityDrum {
+/* The wheel: neighbours fade out at its edges, like dishes going round */
+.cityWheel {
   position: relative;
-  width: 260px;
-  height: 52px;
-  perspective: 500px;
+  height: 74px;
+  overflow: hidden;
+  touch-action: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
 }
 
 .cityName {
   position: absolute;
   left: 50%;
-  top: 50%;
-  margin: -26px 0 0 -60px;
-  width: 120px;
-  height: 52px;
+  top: 4px;
+  margin-left: -70px;
+  width: 140px;
+  height: 48px;
   border: 0;
   background: none;
   color: #fff;
   font: inherit;
-  font-size: 30px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  font-size: 34px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
   white-space: nowrap;
+  transform-origin: 50% 60%;
   cursor: pointer;
-  transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.45s;
+  transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), filter 0.5s, opacity 0.5s;
+}
+
+/* The line about the city: blurs out, then blurs in, like the text under a dish */
+.cityLine {
+  grid-column: 1 / -1;
+  margin: -14px 0 0;
+  text-align: center;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  opacity: 0.75;
+  animation: lineIn 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: filter 0.17s, opacity 0.17s, transform 0.17s;
+}
+
+.cityLine[data-leaving] {
+  filter: blur(6px);
+  opacity: 0;
+  transform: scale(0.92);
+}
+
+@keyframes lineIn {
+  from {
+    filter: blur(8px);
+    opacity: 0;
+    transform: scale(0.92);
+  }
 }
 
 /* Round buttons, bottom right: the hands (✋) and the colour theme */

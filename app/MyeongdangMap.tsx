@@ -108,7 +108,8 @@ function spearman(a: number[], b: number[]) {
 }
 
 // The cities, in the order of the city switcher (Seoul in the middle), and each one's colours (palettes.ts)
-const CITY_NAMES: ["seoul" | CityKey, string][] = [["nyc", "뉴욕"], ["seoul", "서울"], ["london", "런던"]];
+// [city, name, a line about it]
+const CITY_NAMES: ["seoul" | CityKey, string, string][] = [["nyc", "뉴욕", "NEW YORK · 미국"], ["seoul", "서울", "SEOUL · 한국"], ["london", "런던", "LONDON · 영국"]];
 const CITY_PALETTE: Record<"seoul" | CityKey, number> = { seoul: 1, nyc: 5, london: 6 };
 
 const money = (manwon: number) => (manwon >= 10000 ? `${(manwon / 10000).toFixed(1)}억` : `${manwon.toLocaleString()}만`);
