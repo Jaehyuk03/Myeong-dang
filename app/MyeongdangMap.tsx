@@ -9,6 +9,7 @@ import { Exploded, type Sheet } from "./Exploded";
 import { Blocks, type BuyLook, type ColumnStyle } from "./Blocks";
 import { Breakdown } from "./Layers";
 import { Section, TouchPanel, routeSummary, type Route } from "./Touch";
+import { sound } from "./sound";
 import type { GapControl } from "./Gap";
 import { useHands, type HandActions, type HandStatus, type Point, type SpreadAxis } from "./hands";
 import { useShared, useSync, type Role } from "./sync";
@@ -185,8 +186,8 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   }), [sync.send, setSpread]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (role !== "screen") return;
-    sync.on("orbit", (d) => { const [turn, tilt] = d as [number, number]; handActions.orbit(turn, tilt); });
-    sync.on("zoom", (d) => handActions.zoom(d as number));
+    sync.on("orbit", (d) => { const [turn, tilt] = d as [number, number]; handActions.orbit(turn, tilt); sound.play("turn", { gap: 1500 }); });
+    sync.on("zoom", (d) => { handActions.zoom(d as number); sound.play("turn", { gap: 1500, rate: 0.8 }); });
     sync.on("cursor", (d) => { const { at, pinching } = d as { at: Point | null; pinching: boolean }; handActions.cursor(at, pinching); });
     sync.on("pick", (d) => handActions.pick(d as Point));
   }, [role, sync, handActions]);
@@ -211,6 +212,25 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
       ))}
     </>
   );
+
+  // ---- Sound effects (sound.ts): on the screen and the laptop, never the iPad ----
+  const [soundReady, setSoundReady] = useState(true);
+  useEffect(() => {
+    if (role === "ipad") return;
+    sound.start();
+    const t = setTimeout(() => setSoundReady(sound.ready()), 800); // allowed without a click? (kiosk Chrome)
+    const any = () => sound.unlock()?.then(() => setSoundReady(true));
+    window.addEventListener("pointerdown", any);
+    return () => { clearTimeout(t); window.removeEventListener("pointerdown", any); };
+  }, [role]);
+  const opened = useRef(false);
+  useEffect(() => { // the hands open → a whoosh; closed again → a short one back
+    if (role === "ipad") return;
+    if (!opened.current && spread > 0.08) { opened.current = true; sound.play("open"); }
+    else if (opened.current && spread < 0.03) { opened.current = false; sound.play("close"); }
+  }, [spread, role]);
+  useEffect(() => { if (role !== "ipad" && (gapPick != null || cityPick != null)) sound.play("pick"); }, [gapPick, cityPick, role]);
+  useEffect(() => { if (role !== "ipad" && route) sound.play("line"); }, [route, role]);
 
   // The satellite photo is loaded the first time it is turned on (about 100 tiles through /api/satellite).
   const wantSatellite = !!show.satellite;
@@ -509,6 +529,11 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
     </div>
   );
 
+  // Until the browser lets sound out (one click on the screen)
+  const soundButton = role !== "ipad" && !soundReady && (
+    <button className={styles.soundButton} onClick={() => sound.unlock()?.then(() => setSoundReady(true))}>🔊 소리 켜기</button>
+  );
+
   const handsDock = (
     <div className={styles.handsDock}>
       {handsOn && (
@@ -571,6 +596,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
           link={role === "solo" ? undefined : { text: `${role === "screen" ? "스크린" : "아이패드"} · ${sync.status}`, connected: sync.connected }} />
         {role !== "screen" && handsDock}
         {role !== "screen" && paletteDock}
+        {soundButton}
         <div ref={cursorEl} className={styles.handCursor} style={{ display: "none", color: palette.mark }}><i /><span ref={cursorName} /></div>
       </>
     );
@@ -955,6 +981,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
 
       {role !== "screen" && handsDock}
       {role !== "screen" && paletteDock}
+      {soundButton}
 
       {/* The hand cursor (one hand): moved by handActions.cursor (on the screen, from the iPad's camera). */}
       <div ref={cursorEl} className={styles.handCursor} style={{ display: "none", color: palette.mark }}>

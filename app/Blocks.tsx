@@ -12,6 +12,7 @@ import type { Palette } from "./palettes";
 import type { PriceModel } from "./price";
 import type { Terrain } from "./terrain";
 import type { Route } from "./Touch";
+import { sound } from "./sound";
 
 // 블록 (해결안): the price of every 동 as a stacked bar standing on the map.
 //
@@ -327,7 +328,8 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
   const open = useRef(0); // eased spread: no overshoot, so fully open is the real ratio
   const apart = useRef(0); // 0 = the pieces sit in their 동, 1 = they stand in the waterfall
   const glide = useRef(0); // frames left to move the view after a pick (after that, the hands and mouse own the view)
-  useEffect(() => { apart.current = 0; glide.current = 120; }, [picked]);
+  const rang = useRef<boolean[]>([]); // which parts of the tower have made their sound
+  useEffect(() => { apart.current = 0; glide.current = 120; rang.current = []; }, [picked]);
   const wide = useRef(false); // is the waterfall out? (a 동 picked and the hands open)
   const blockMesh = useRef<THREE.Mesh>(null), buyBlockMesh = useRef<THREE.Mesh>(null), blockLines = useRef<THREE.LineSegments>(null);
   const openUniform = useMemo(() => ({ value: 0 }), []);
@@ -383,9 +385,15 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
         m.position.set(pieces.centre[0], pieces.base + (p.from * unit + p.lift * GAP + i * SPLIT * t) * e, pieces.centre[1]);
         m.scale.set(wide, Math.max(0.002, (p.to - p.from) * unit * e), wide);
         m.visible = shown;
+        // Each part, as it lifts off: wood for 살기, a coin for 사기, a little higher each time (lower for a part below 0)
+        if (shown && t > 0.5 && !rang.current[i]) {
+          rang.current[i] = true;
+          if (p.tone === "live") sound.play("wood", { rate: p.value < 0 ? 0.7 : 0.85 + i * 0.05 });
+          else sound.play("coin", { rate: p.value < 0 ? 0.75 : 0.9 + (i % 6) * 0.06 });
+        }
       });
     }
-    const on = !!pieces && apart.current > 0.85 && open.current > 0.3;
+    const on = !!pieces && apart.current > 0.85 && spread > 0.3 && Math.abs(spread - open.current) < 0.05; // once the tower stands
     if (on !== labelsOn) setLabelsOn(on);
 
     const near = !!pieces && open.current > 0.15;
@@ -453,7 +461,7 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
   // 살기 값 and 사기 값 to its left, the 동's name on top.
   const towerLabels = (() => {
     if (!pieces || !mine) return null;
-    const o = open.current, unit = SHOW / pieces.high, n = pieces.laid.length;
+    const o = Math.max(0.002, spread), unit = SHOW / pieces.high, n = pieces.laid.length; // where the tower ends up
     const at = (p: (typeof pieces.laid)[number], i: number, h: number) => pieces.base + (h * unit + p.lift * GAP + i * SPLIT) * o;
     let last = -Infinity;
     const parts = pieces.laid.map((p, i) => {
