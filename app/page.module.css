@@ -916,7 +916,7 @@
   position: static;
 }
 
-/* The city switcher: names on a wheel that follows the finger, the chosen one sharp in the middle (CityPicker.tsx) */
+/* The city switcher: names in a row that follows the finger, the chosen one sharp in the middle (CityPicker.tsx) */
 .cityPicker {
   display: grid;
   grid-template-columns: auto 260px auto;
@@ -942,7 +942,7 @@
   cursor: pointer;
 }
 
-/* The wheel: neighbours fade out at its edges, like dishes going round */
+/* The row: neighbours fade out at its edges */
 .cityWheel {
   position: relative;
   height: 74px;
@@ -967,7 +967,6 @@
   font-weight: 650;
   letter-spacing: 0.01em;
   white-space: nowrap;
-  transform-origin: 50% 60%;
   cursor: pointer;
   transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), filter 0.5s, opacity 0.5s;
 }
