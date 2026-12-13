@@ -26,6 +26,7 @@ export type Facts = {
   dongs: number; // all 동 of Seoul
   priced: number; // 동 with enough sales to be picked
   strongest: string; // "역세권 +8%, 일자리 +6%, …"
+  avgBuyShare: number; // Seoul's average 사기 값 / 실거래가, %
   palette: Palette;
 };
 
@@ -85,7 +86,7 @@ export const HELP: Item[] = [
           <li>기둥 하나 = 100m 칸 하나의 84㎡ 아파트 값. 칸마다 그 자리의 조건만큼 동 평균에서 조금씩 달라요(최대 1.4배).</li>
           <li>아래 <Live f={f}>살기 기둥</Live>, 위 <Buy f={f}>사기 기둥</Buy>. 서울 전체가 같은 축척이라, 다 벌리면 실제 비율이에요.</li>
           <li>손을 모으면 땅만 남아요. 손을 벌리는 동작이 곧 하나의 집값을 둘로 갈라 보는 동작이에요.</li>
-          <li>동을 고르면 그 자리에서 기둥이 분해돼 탑이 돼요. 아래부터 기본 땅값 → 살기 조각 → 사기 조각 → 설명 안 되는 몫. 나무 소리는 살기 조각, 동전 소리는 사기 조각이에요.</li>
+          <li>동을 고르면 그 자리에서 기둥이 분해돼 탑이 돼요. 아래부터 기본 땅값 → 살기 조각 → 사기 조각 → 설명 안 되는 몫. 나무 소리는 살기 조각, 동전 소리는 사기 조각, 맨 위 설명 안 되는 몫은 바람 소리예요.</li>
           <li>아이패드: 톡 누르면 동 하나, 손가락으로 그으면 지나간 동 전부와 단면도.</li>
         </ul>
       </>
@@ -154,22 +155,31 @@ export const HELP: Item[] = [
     title: "설명 안 되는 몫",
     card: (f) => (
       <>
-        <p>모델에 넣은 조건으로는 설명되지 않는 나머지 값이에요.</p>
-        <p>풍수, 한강·남향, 생활, 일자리, 역세권, 학군, 면적·층·연식을 모두 빼고도 남는 값.</p>
+        <p>땅과 삶의 조건을 모두 재고도 남는 값이에요.</p>
         <p className={styles.example}>{f.name}: <Buy f={f}>{f.other}</Buy> (실거래가의 {f.otherShare}%)</p>
-        <p>땅의 조건은 이미 살기 값에 들어 있어서, 이 몫은 <Buy f={f}>사기 값</Buy>에 넣었어요.</p>
+        <p>이 모델은 거래 가격 차이의 <b>{f.r2}%</b>만 설명해요. 나머지는 사는 사람이 아니라, 사고파는 사람의 이유예요.</p>
+        <p>옛 명당을 정한 것이 눈에 보이지 않는 기(氣)였다면, 오늘의 명당을 정하는 것은 이 보이지 않는 몫일지도 몰라요.</p>
       </>
     ),
     note: (f) => (
       <>
+        <p><b>무엇인가.</b> 실거래가 − 모델이 조건들로 계산한 값. 탑 맨 위에서 흐려졌다 짙어지는 조각이고, 바람 소리를 내요. +이면 조건보다 비싸게, −이면 싸게 거래된 동이에요.</p>
+        <p><b>왜 {f.r2}%밖에 설명이 안 되나.</b></p>
         <ul>
-          <li>정의: 실거래가 − 모델이 조건들로 계산한 값. 탑의 맨 위 조각이에요.</li>
-          <li>+이면 조건에 비해 비싸게, −이면 싸게 거래된 동이에요.</li>
-          <li>왜 사기 값인가: 땅이 살기 좋은 정도는 살기 조건으로 모델에 다 넣었어요. 그래서 남은 차이는 땅 밖의 이유로 봤어요.</li>
-          <li>그 안에는 앞으로 오를 거라는 기대, 아파트 브랜드, 재건축 가능성, 희소성 같은 것이 섞여 있을 수 있어요. 데이터로 하나하나 확인한 것은 아니에요.</li>
-          <li>모델은 거래 가격 차이의 {f.r2}%를 설명해요. 설명하지 못한 나머지가 동마다 모인 것이 이 몫이에요.</li>
+          <li>위치 조건은 모두 동의 평균이에요. 같은 동 안의 거래는 조건이 같아서, 신축 대단지와 구축 나홀로 아파트의 차이를 볼 수 없어요.</li>
+          <li>공개 실거래 자료에는 단지 규모, 브랜드, 재건축 단계 같은 정보가 없어요. 집 조건은 면적·층·연식 세 가지뿐이에요.</li>
+          <li>풍수는 시장이 직접 값을 매기는 항목이 아니에요. 지형에서 계산한 점수라, 가격과의 관계가 약한 게 자연스러워요.</li>
+          <li>두 달치 거래라 급매, 가족 간 거래, 시점의 분위기가 섞여 있어요.</li>
+        </ul>
+        <p><b>무엇이 들어 있을까.</b> 재건축·개발에 대한 기대, 주소의 이름값, 단지와 브랜드, 투자 수요와 희소성, 규제 같은 정책. 데이터로 하나하나 확인한 것은 아니에요. 측정할 수 없거나, 애초에 숫자가 아니라 믿음과 기대이기 때문이에요.</p>
+        <p><b>왜 사기 값인가.</b> 땅이 살기 좋은 정도는 살기 조건으로 다 넣었어요. 그래서 남은 차이는 땅 밖의 이유로 봤어요.</p>
+        <p><b>이렇게 말해요.</b></p>
+        <ul>
+          <li>&ldquo;땅과 삶의 조건은 최대한 정밀하게 쟀습니다. 그래도 거래 가격 차이의 {f.r2}%만 설명됩니다. 나머지는 사는 사람이 아니라 사고파는 사람의 이유입니다.&rdquo;</li>
+          <li>&ldquo;옛 명당은 보이지 않는 기가 정했습니다. 오늘의 명당도 보이지 않는 이 몫이 정합니다.&rdquo;</li>
         </ul>
         <p className={styles.example}>{f.name}: 설명 안 되는 몫 {f.other}, 실거래가의 {f.otherShare}%.</p>
+        <p className={styles.dim}>주의: {f.r2}%는 가격 &lsquo;차이&rsquo;를 설명하는 비율이에요. 집값에서 사기 값이 차지하는 비율(서울 평균 {f.avgBuyShare}%)과는 다른 숫자예요.</p>
       </>
     ),
   },
@@ -237,7 +247,7 @@ const EN: Record<HelpId, Text> = {
         <li>One pillar = one 100 m cell, the price of an 84㎡ apartment there. Each cell differs a little from its 동&rsquo;s average by its own conditions (at most 1.4 times).</li>
         <li>Lower <Live f={f}>living pillar</Live>, upper <Buy f={f}>buying pillar</Buy>. All of Seoul is on one scale, so fully open shows the real ratio.</li>
         <li>Hands together: only the ground. Opening the hands is opening one price into two.</li>
-        <li>Pick a 동 and its pillar comes apart into a tower: base land → living parts → buying parts → the unexplained share. Wood sounds for living parts, coins for buying parts.</li>
+        <li>Pick a 동 and its pillar comes apart into a tower: base land → living parts → buying parts → the unexplained share. Wood sounds for living parts, coins for buying parts, wind for the unexplained share on top.</li>
         <li>On the iPad: tap for one 동, draw a line for every 동 it crosses and a cross-section.</li>
       </ul>
     ),
@@ -302,22 +312,31 @@ const EN: Record<HelpId, Text> = {
     title: "The unexplained share",
     card: (f) => (
       <>
-        <p>What is left after everything the model knows.</p>
-        <p>Feng shui, the Han River and the south, daily life, jobs, subway, schools, size, floor and age: all taken out, and this remains.</p>
+        <p>What is left after every condition of the land and of life has been measured.</p>
         <p className={styles.example}>{f.name}: <Buy f={f}>{f.other}</Buy> ({f.otherShare}% of the sale price)</p>
-        <p>The land is already in the living value, so this share goes to the <Buy f={f}>buying value</Buy>.</p>
+        <p>This model explains only <b>{f.r2}%</b> of the differences between sale prices. The rest are the reasons of those who buy and sell, not of those who live.</p>
+        <p>If an unseen energy, gi (氣), once chose the auspicious site, what chooses it today may be this unseen share.</p>
       </>
     ),
     note: (f) => (
       <>
+        <p><b>What it is.</b> Sale price − what the model computes from the conditions. The top part of the tower, fading in and out, with the sound of wind. Above 0: sold for more than its conditions; below 0: for less.</p>
+        <p><b>Why only {f.r2}% is explained.</b></p>
         <ul>
-          <li>Definition: sale price − what the model computes from the conditions. The top part of the tower.</li>
-          <li>Above 0: sold for more than its conditions; below 0: for less.</li>
-          <li>Why buying value: how good the land is to live on is all in the model as living conditions. So what is left is taken as reasons from outside the land.</li>
-          <li>Expectations of rising prices, apartment brands, redevelopment, scarcity may be in it. They are not measured one by one.</li>
-          <li>The model explains {f.r2}% of the differences between sale prices. What it cannot, gathered per 동, is this share.</li>
+          <li>Every place condition is a 동 average. Sales in one 동 share them, so a new large complex and an old single building look the same.</li>
+          <li>Public sales records have no complex size, brand or redevelopment stage. The home itself is only size, floor and age.</li>
+          <li>Feng shui is not something the market prices directly. It is computed from the terrain, so a weak link to prices is natural.</li>
+          <li>Two months of sales: quick sales, sales within families and the mood of the moment are all in it.</li>
+        </ul>
+        <p><b>What may be in it.</b> Expectations of redevelopment, the name of the address, complexes and brands, investment demand and scarcity, policy. Not measured one by one: they cannot be, or they are beliefs and hopes rather than numbers.</p>
+        <p><b>Why buying value.</b> How good the land is to live on is all in the model as living conditions, so what is left is taken as reasons from outside the land.</p>
+        <p><b>Say it like this.</b></p>
+        <ul>
+          <li>&ldquo;The land and life were measured as closely as we could. Still, only {f.r2}% of the differences in price is explained. The rest are the reasons of those who buy and sell, not of those who live.&rdquo;</li>
+          <li>&ldquo;An unseen energy once chose the auspicious site. An unseen share chooses it today.&rdquo;</li>
         </ul>
         <p className={styles.example}>{f.name}: unexplained {f.other}, {f.otherShare}% of the sale price.</p>
+        <p className={styles.dim}>Careful: {f.r2}% is about the differences in price. The buying value&rsquo;s share of a price (Seoul average {f.avgBuyShare}%) is another number.</p>
       </>
     ),
   },

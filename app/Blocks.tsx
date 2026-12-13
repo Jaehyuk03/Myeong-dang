@@ -430,7 +430,7 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
   const stem = useMemo(() => new THREE.BufferGeometry().setFromPoints((towers?.list ?? []).flatMap(() => [new THREE.Vector3(), new THREE.Vector3()])), [towers]);
   useEffect(() => () => stem.dispose(), [stem]);
 
-  useFrame(() => {
+  useFrame(({ clock }) => {
     open.current += (spread - open.current) * 0.08;
     apart.current += ((towers ? 1 : 0) - apart.current) * 0.05;
     const e = Math.max(0.002, open.current);
@@ -464,10 +464,13 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
         m.position.set(t.centre[0], t.base + (towers.float * go + p.from * unit + p.lift * GAP + i * towers.split * go) * e, t.centre[1]);
         m.scale.set(wide, Math.max(0.002, (p.to - p.from) * unit * e), wide);
         m.visible = shown;
-        // Each part of the first tower, as it lifts off: wood for 살기, a coin for 사기, a little higher each time
+        // 설명 안 되는 몫 breathes: there and not quite there, a value without a body
+        if (p.tone === "other" && p.value >= 0) (m.material as THREE.MeshLambertMaterial).opacity = 0.3 + 0.35 * (0.5 + 0.5 * Math.sin(clock.elapsedTime * 2.2));
+        // Each part of the first tower, as it lifts off: wood for 살기, a coin for 사기, wind for 설명 안 되는 몫
         if (j === 0 && shown && go > 0.5 && !rang.current[i]) {
           rang.current[i] = true;
           if (p.tone === "live") sound.play("wood", { rate: p.value < 0 ? 0.7 : 0.85 + i * 0.05 });
+          else if (p.tone === "other") sound.play("turn", { rate: 0.7 });
           else sound.play("coin", { rate: p.value < 0 ? 0.75 : 0.9 + (i % 6) * 0.06 });
         }
       });

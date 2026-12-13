@@ -554,6 +554,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
       actual: money(actual), live: money(live), buy: money(actual - live), other: signed(other),
       buyShare: Math.round(((actual - live) / actual) * 100), otherShare: Math.round((other / actual) * 100),
       twin: d && gapTwin ? { name: dongName(gapTwin.dong), actual: money(gapTwin.actual), share: Math.round((gapTwin.buy / gapTwin.actual) * 100) } : null,
+      avgBuyShare: Math.round((1 - avg((x) => x.live) / avg((x) => x.actual)) * 100),
       deals: model.deals, r2: Math.round(model.r2 * 100), dongs: dongs.length, priced: all.length,
       strongest: model.coefficients.filter((c) => c.side !== "집").sort((a, b) => Math.abs(b.percent) - Math.abs(a.percent)).slice(0, 5)
         .map((c) => `${c.label} ${c.percent >= 0 ? "+" : "−"}${Math.abs(Math.round(c.percent))}%`).join(", "),
