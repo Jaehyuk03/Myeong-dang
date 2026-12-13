@@ -140,6 +140,7 @@ export type GapControl = {
   zoom: (factor: number) => void; // > 1 = closer
   dongAt: (x: number, y: number) => number | null; // x, y: 0–1 of the screen
   pickAt: (x: number, y: number) => void;
+  pan?: (dx: number, dy: number) => void; // move the map, as fractions of the view (three fingers on the iPad)
 };
 
 export function Gap({ terrain, isWater, cellDong, districts, dongs, hyeol, live, actual, base, style, shape, look, mark, liveFill, hyeolLine, volumeOpacity, spread, palette, picked, twin, onPickCell, onSpread, control, place: placeName = "현실 서울", far = 1 }: {

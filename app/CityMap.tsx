@@ -91,7 +91,7 @@ export const SCREEN_FRAME: React.CSSProperties = {
   width: "min(100vw, calc(100vh * 1920 / 602))", height: "auto", aspectRatio: "1920 / 602",
 };
 
-export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, onSpread, pick: sharedPick, onPick, onCity, control, link, columns, buyLook, palette = PALETTES[1], route = null, onRoute, touch = false, onTouch, onOrbit, cityButtons }: {
+export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, onSpread, pick: sharedPick, onPick, onCity, control, link, columns, buyLook, palette = PALETTES[1], route = null, onRoute, touch = false, onTouch, onOrbit, onZoom, onPan, cityButtons, cityPicker }: {
   city: CityKey;
   role?: Role;
   spread?: number;
@@ -109,7 +109,10 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
   touch?: boolean; // the iPad: the map to touch instead of the panels
   onTouch?: (touch: boolean) => void;
   onOrbit?: (turn: number, tilt: number) => void;
+  onZoom?: (factor: number) => void;
+  onPan?: (dx: number, dy: number) => void;
   cityButtons?: React.ReactNode;
+  cityPicker?: React.ReactNode; // the iPad's city switcher (CityPicker.tsx)
 }) {
   const city = CITIES[cityKey];
   const router = useRouter();
@@ -234,16 +237,16 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
   const pickOne = (k: number | null) => { onRoute?.(null); setPick(k); };
   if (role === "ipad" && touch) {
     return (
-      <TouchPanel title={`명당 · ${city.name}`} top={cityButtons} onPanels={() => onTouch?.(false)} areas={areas} model={model} palette={palette}
-        picked={pick} route={route} spread={spread} onPick={setPick} onRoute={(r) => onRoute?.(r)} onSpread={setSpread}
-        onOrbit={(turn, tilt) => onOrbit?.(turn, tilt)} areaName={(k) => areaName[k] ?? ""} money={city.money}
+      <TouchPanel title={`명당 · ${city.name}`} top={cityPicker} areas={areas} model={model} palette={palette}
+        picked={pick} route={route} spread={spread} onPick={setPick} onRoute={(r) => onRoute?.(r)}
+        onOrbit={(turn, tilt) => onOrbit?.(turn, tilt)} onZoom={(k) => onZoom?.(k)} onPan={(dx, dy) => onPan?.(dx, dy)} areaName={(k) => areaName[k] ?? ""} money={city.money}
         water={terrain && fs ? { mask: fs.isWater, cols: terrain.cols, rows: terrain.rows, bounds: terrain.bounds } : null}
         link={link && <p className={`${styles.link} ${link.connected ? styles.linked : ""}`}>{link.text}</p>} />
     );
   }
 
   return (
-    <main className={`${styles.container} ${role === "ipad" ? styles.ipad : ""}`}>
+    <main className={`${styles.container} ${role === "ipad" ? styles.ipad : ""} ${role === "screen" ? styles.onScreen : ""}`}>
       {link && <p className={`${styles.link} ${link.connected ? styles.linked : ""}`}>{link.text}</p>}
       {role === "ipad" ? (
         <p className={styles.loading}>{error || status || `지도는 스크린에 보여요 (${city.name}).`}</p>

@@ -9,6 +9,7 @@ import { Exploded, type Sheet } from "./Exploded";
 import { Blocks, type BuyLook, type ColumnStyle } from "./Blocks";
 import { Breakdown } from "./Layers";
 import { Section, TouchPanel, routeSummary, type Route } from "./Touch";
+import { CityPicker } from "./CityPicker";
 import { sound } from "./sound";
 import type { GapControl } from "./Gap";
 import { useHands, type HandActions, type HandStatus, type Point, type SpreadAxis } from "./hands";
@@ -106,6 +107,10 @@ function spearman(a: number[], b: number[]) {
   return 1 - (6 * d2) / (n * (n * n - 1));
 }
 
+// The cities, in the order of the city switcher (Seoul in the middle), and each one's colours (palettes.ts)
+const CITY_NAMES: ["seoul" | CityKey, string][] = [["nyc", "뉴욕"], ["seoul", "서울"], ["london", "런던"]];
+const CITY_PALETTE: Record<"seoul" | CityKey, number> = { seoul: 1, nyc: 5, london: 6 };
+
 const money = (manwon: number) => (manwon >= 10000 ? `${(manwon / 10000).toFixed(1)}억` : `${manwon.toLocaleString()}만`);
 
 // role: "solo" = the laptop alone (/), "screen" = the map only (/screen), "ipad" = the panels and the camera (/ipad).
@@ -129,7 +134,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
 
-  const [layer, setLayer] = useShared<Layer>(sync, "layer", "fs:total");
+  const [layer, setLayer] = useShared<Layer>(sync, "layer", "gap"); // opens on 살기 · 사기: the iPad goes straight to the touch map
   const [fsWeights, setFsWeights] = useShared<Weights>(sync, "fsWeights", { dragon: 1, wind: 1, water: 1, spot: 1, facing: 1 });
   const [moWeights, setMoWeights] = useShared<Record<ModernKey, number>>(sync, "moWeights", { jobs: 1, station: 1, school: 1, view: 1, life: 1 });
   const [picked, setPicked] = useShared<{ col: number; row: number; name?: string; deal?: Deal } | null>(sync, "picked", null);
@@ -139,12 +144,11 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   const [mapOpacity, setMapOpacity] = useShared(sync, "mapOpacity", 0.45);
   const [exploded, setExploded] = useShared(sync, "exploded", false);
   const [hoverSheet, setHoverSheet] = useState<string | null>(null);
-  const [paletteNo, setPaletteNo] = useShared(sync, "paletteNo", 1); // 백자 · 백먹금
   const [spread, setSpread] = useShared(sync, "spread", 0); // 0 = layers together (hands closed), 1 = fully apart
   const wheelSpread = useCallback((dy: number) => setSpread((s) => Math.min(1, Math.max(0, s + dy * 0.0015))), []);
   const [framePreview, setFramePreview] = useState(false); // solo: show the map in the screen's 1920 × 602 shape
   const [handsOn, setHandsOn] = useState(false); // webcam hands: spread, turn, zoom, pick (hands.ts)
-  const [handAxis, setHandAxis] = useShared<SpreadAxis>(sync, "handAxis", "vertical"); // how the two hands open the layers
+  const handAxis: SpreadAxis = "any"; // the two open hands raise the pillars, pulled apart up–down or side to side
   const gapControl = useRef<GapControl | null>(null);
   const cursorEl = useRef<HTMLDivElement>(null), cursorName = useRef<HTMLSpanElement>(null);
   const nameOf = useRef<(dong: number) => string>(() => ""), hoverTime = useRef(0);
@@ -190,6 +194,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
     sync.on("zoom", (d) => { handActions.zoom(d as number); sound.play("turn", { gap: 1500, rate: 0.8 }); });
     sync.on("cursor", (d) => { const { at, pinching } = d as { at: Point | null; pinching: boolean }; handActions.cursor(at, pinching); });
     sync.on("pick", (d) => handActions.pick(d as Point));
+    sync.on("pan", (d) => { const [dx, dy] = d as [number, number]; gapControl.current?.pan?.(dx, dy); });
   }, [role, sync, handActions]);
   const [cameraId, setCameraId] = useState(""); // which camera (e.g. the RealSense RGB camera), remembered
   useEffect(() => { setCameraId(localStorage.getItem("myeongdang-camera") ?? ""); }, []);
@@ -199,6 +204,10 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   // Which city the screen shows. New York and London are CityMap.tsx; spread, pick and the hands carry over.
   const [city, setCity] = useShared<"seoul" | CityKey>(sync, "city", "seoul");
   const [cityPick, setCityPick] = useShared<number | null>(sync, "cityPick", null);
+  // Each city its own colours (palettes.ts): Seoul 백자 · 금, New York dollar green, London bus red. The round theme button changes the shown city's.
+  const [cityPalette, setCityPalette] = useShared<Record<"seoul" | CityKey, number>>(sync, "cityPalette", CITY_PALETTE);
+  const paletteNo = cityPalette[city] ?? CITY_PALETTE[city];
+  const setPaletteNo = (k: number) => setCityPalette({ ...cityPalette, [city]: k });
   const [gapPick, setGapPick] = useShared<number | null>(sync, "gapPick", null); // picked 동 in the 살기 · 사기 view
   // A line drawn on the iPad's touch map: every area it crosses (Touch.tsx). One pick or one line, never both.
   const [route, setRoute] = useShared<Route | null>(sync, "route", null);
@@ -207,11 +216,13 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   const [touch, setTouch] = useState(true); // the iPad: the map to touch (true) or the panels and tweaks (false)
   const cityButtons = (
     <>
-      {([["seoul", "서울"], ["nyc", "뉴욕"], ["london", "런던"]] as const).map(([c, label]) => (
+      {CITY_NAMES.map(([c, label]) => (
         <button key={c} className={city === c ? styles.active : ""} onClick={() => chooseCity(c)}>{label}</button>
       ))}
     </>
   );
+  const cityPicker = <CityPicker cities={CITY_NAMES} value={city} onChange={chooseCity} />;
+  const panRemote = (dx: number, dy: number) => sync.send("pan", [dx, dy]);
 
   // ---- Sound effects (sound.ts): on the screen and the laptop, never the iPad ----
   const [soundReady, setSoundReady] = useState(true);
@@ -470,7 +481,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
     live: new Map(model?.dongs.map((d) => [d.dong, d.live]) ?? []),
     actual: new Map(model?.dongs.map((d) => [d.dong, d.actual]) ?? []),
   }), [model]);
-  const dongName = (k: number) => `${districts.find((g) => g.code === dongs[k].code.slice(0, 5))?.name ?? ""} ${dongs[k].name}`;
+  const dongName = (k: number) => (dongs[k] ? `${districts.find((g) => g.code === dongs[k].code.slice(0, 5))?.name ?? ""} ${dongs[k].name}` : ""); // "" until the 동 have loaded
   nameOf.current = city !== "seoul" ? () => "" : (k) => (gapMaps.actual.has(k) ? `${dongName(k)} · 집으면 선택` : `${dongName(k)} · 거래 부족`);
   const gapMine = model?.dongs.find((d) => d.dong === gapPick) ?? null;
   const gapTwin = model && gapMine ? twinOf(model, gapMine.dong, TWIN) : null; // a 동 this 동's 살기 값 could buy
@@ -511,21 +522,14 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   // hands open: 청 (살기) and gold (사기) in the picked 동's (or the city's average) proportion.
   // The colour theme: the one setting left on the iPad, folded away bottom left
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const paletteDock = (
-    <div className={styles.paletteDock}>
-      {paletteOpen && (
-        <div className={styles.palettes}>
-          {PALETTES.map((p, k) => (
-            <button key={p.name} className={paletteNo === k ? styles.active : ""} onClick={() => setPaletteNo(k)}>
-              <i style={{ background: p.live }} /><i style={{ background: p.buy }} /><i style={{ background: p.mark }} /><i style={{ background: p.water }} />
-              <span>{p.name}</span>
-            </button>
-          ))}
-        </div>
-      )}
-      <button className={styles.paletteButton} onClick={() => setPaletteOpen(!paletteOpen)}>
-        <i style={{ background: palette.live }} /><i style={{ background: palette.buy }} /> 색 테마 {paletteOpen ? "▾" : "▸"}
-      </button>
+  const paletteList = paletteOpen && (
+    <div className={styles.palettes}>
+      {PALETTES.map((p, k) => (
+        <button key={p.name} className={paletteNo === k ? styles.active : ""} onClick={() => setPaletteNo(k)}>
+          <i style={{ background: p.live }} /><i style={{ background: p.buy }} /><i style={{ background: p.mark }} /><i style={{ background: p.water }} />
+          <span>{p.name}</span>
+        </button>
+      ))}
     </div>
   );
 
@@ -559,15 +563,9 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
           <p>{HAND_STATUS[hands.status]} {hands.view.mode && `${hands.view.mode} · `}손 {hands.view.palms.length}개 · 벌림 {Math.round(hands.view.spread * 100)}
             {hands.view.distance !== null && ` · 거리 ${Math.round(hands.view.distance * 100)} (모음 ${Math.round(hands.calibration.closed * 100)} ~ 벌림 ${Math.round(hands.calibration.open * 100)})`}</p>
           <p>
-            {handAxis === "vertical"
-              ? "한 손을 다른 손 위에 두고 위아래로 벌리면, 두 손 사이가 사기 값이에요. 다 벌리면 실제 비율에서 멈춰요."
-              : "두 손을 펴서 모았다 벌리면 벌리기예요."}
+            두 손을 펴서 위아래로든 양옆으로든 벌리면 기둥이 솟아요. 다 벌리면 실제 비율에서 멈춰요.
             {" "}두 주먹을 쥐고 올리고 내리면 기울기, 핸들처럼 돌리면 회전. 두 손으로 집고 벌리면 확대. 한 손을 펴면 커서, 집으면 선택.
           </p>
-          <div className={styles.tabs}>
-            <button className={handAxis === "vertical" ? styles.active : ""} onClick={() => setHandAxis("vertical")}>위아래로 벌리기</button>
-            <button className={handAxis === "any" ? styles.active : ""} onClick={() => setHandAxis("any")}>양옆으로 벌리기</button>
-          </div>
           <div className={styles.tabs}>
             <button disabled={hands.view.distance === null}
               onClick={() => setCalibrated(hands.calibrate("closed") ? "모은 상태 저장" : "두 손이 더 떨어져 있어야 해요")}>지금이 모은 상태</button>
@@ -581,9 +579,14 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
           </select>
         </div>
       )}
-      <button className={`${styles.handsButton} ${handsOn ? styles.active : ""}`} onClick={() => setHandsOn(!handsOn)}>
-        ✋ {handsOn ? "손 인식 끄기" : "손 인식 켜기"}
-      </button>
+      {paletteList}
+      {/* Round buttons: the colour theme (this city's 살기 and 사기 colours) and the hands */}
+      <div className={styles.roundDock}>
+        <button className={`${styles.roundButton} ${paletteOpen ? styles.active : ""}`} onClick={() => setPaletteOpen(!paletteOpen)} aria-label="색 테마">
+          <i className={styles.themeIcon} style={{ background: `linear-gradient(90deg, ${palette.live} 50%, ${palette.buy} 50%)` }} />
+        </button>
+        <button className={`${styles.roundButton} ${handsOn ? styles.active : ""}`} onClick={() => setHandsOn(!handsOn)} aria-label={handsOn ? "손 인식 끄기" : "손 인식 켜기"}>✋</button>
+      </div>
     </div>
   );
 
@@ -592,10 +595,10 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
       <>
         <CityMap city={city} role={role} spread={spread} onSpread={setSpread} pick={cityPick} onPick={setCityPick}
           onCity={chooseCity} control={gapControl} columns={COLUMNS} buyLook={BUY_LOOK}
-          palette={palette} route={route} onRoute={setRoute} touch={touch} onTouch={setTouch} onOrbit={remoteActions.orbit} cityButtons={cityButtons}
+          palette={palette} route={route} onRoute={setRoute} touch={touch} onTouch={setTouch} onOrbit={remoteActions.orbit} onZoom={remoteActions.zoom} onPan={panRemote}
+          cityButtons={cityButtons} cityPicker={cityPicker}
           link={role === "solo" ? undefined : { text: `${role === "screen" ? "스크린" : "아이패드"} · ${sync.status}`, connected: sync.connected }} />
         {role !== "screen" && handsDock}
-        {role !== "screen" && paletteDock}
         {soundButton}
         <div ref={cursorEl} className={styles.handCursor} style={{ display: "none", color: palette.mark }}><i /><span ref={cursorName} /></div>
       </>
@@ -608,18 +611,17 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   if (role === "ipad" && touch && tab === "gap") {
     return (
       <>
-        <TouchPanel title="명당 · 서울" top={cityButtons} onPanels={() => setTouch(false)} areas={dongs} model={model} palette={palette}
-          picked={gapPick} route={route} spread={spread} onPick={setGapPick} onRoute={setRoute} onSpread={setSpread}
-          onOrbit={remoteActions.orbit} areaName={dongName} label={(k) => dongs[k].name} money={eokText} link={link}
+        <TouchPanel title="명당 · 서울" top={cityPicker} areas={dongs} model={model} palette={palette}
+          picked={gapPick} route={route} spread={spread} onPick={setGapPick} onRoute={setRoute}
+          onOrbit={remoteActions.orbit} onZoom={remoteActions.zoom} onPan={panRemote} areaName={dongName} label={(k) => dongs[k]?.name ?? ""} money={eokText} link={link}
           water={terrain && fs ? { mask: fs.isWater, cols: terrain.cols, rows: terrain.rows, bounds: terrain.bounds } : null} />
         {handsDock}
-        {paletteDock}
       </>
     );
   }
 
   return (
-    <main className={`${styles.container} ${role === "ipad" ? styles.ipad : ""}`}>
+    <main className={`${styles.container} ${role === "ipad" ? styles.ipad : ""} ${role === "screen" ? styles.onScreen : ""}`}>
       {role !== "solo" && (
         <p className={`${styles.link} ${sync.connected ? styles.linked : ""}`}>
           {role === "screen" ? "스크린" : "아이패드"} · {sync.status}
@@ -980,7 +982,6 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
       </>)}
 
       {role !== "screen" && handsDock}
-      {role !== "screen" && paletteDock}
       {soundButton}
 
       {/* The hand cursor (one hand): moved by handActions.cursor (on the screen, from the iPad's camera). */}

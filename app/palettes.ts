@@ -11,4 +11,8 @@ export const PALETTES: Palette[] = [
   { name: "백자 · 밝은 바탕", bg: "#ece8df", ground: "#cfc9bb", live: "#3a3a3a", buy: "#b8892c", mark: "#c8352e", water: "#7d93a8", ink: "#3a3a3a", blue: "#2f5a96" },
   { name: "단청 · 남홍", bg: "#12141a", ground: "#2c3038", live: "#2b4f8f", buy: "#b23a2c", mark: "#3c8c6a", water: "#5f8ccf", ink: "#c9cdd6", blue: "#2b4f8f" },
   { name: "오방 · 청황", bg: "#101317", ground: "#2b2f37", live: "#2c7096", buy: "#dca72a", mark: "#f2efe6", water: "#5fa6cc", ink: "#d6d9de", blue: "#2c7096" },
+  // New York: steel and dollar green, taxi yellow for what is picked
+  { name: "뉴욕 · 강철과 달러", bg: "#0b0e10", ground: "#272c30", live: "#d9dee2", buy: "#4fae78", mark: "#f2c230", water: "#6f94ad", ink: "#d3d9dd", blue: "#3a6a96" },
+  // London: Portland stone and bus red, Underground blue for what is picked
+  { name: "런던 · 돌과 버스", bg: "#0e0d0d", ground: "#2c2a29", live: "#e6dfd0", buy: "#c8402f", mark: "#3d7fd6", water: "#7e939f", ink: "#d9d3c7", blue: "#2a5a9e" },
 ];

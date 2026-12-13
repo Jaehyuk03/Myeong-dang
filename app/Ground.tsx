@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useFrame } from "@react-three/fiber";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import type { District } from "./modern";
 import type { Palette } from "./palettes";
@@ -23,7 +24,7 @@ const FLAT = Math.tan((1.5 * Math.PI) / 180); // flatter than 1.5°
 
 type Ring = [number, number][];
 
-export function Ground({ bounds, areas, width, palette, groundMap, onClick, meshRef, waterBelow = WATER_BELOW, rivers }: {
+export function Ground({ bounds, areas, width, palette, groundMap, onClick, meshRef, waterBelow = WATER_BELOW, rivers, dim }: {
   bounds: Bounds;
   areas: District[];
   width: number; // world units across the longer side
@@ -35,7 +36,13 @@ export function Ground({ bounds, areas, width, palette, groundMap, onClick, mesh
   // Water found another way (the 풍수 grid's rivers, found by their flow), added to the low and flat ground.
   // London needs it: the Thames is tidal and sits at about sea level, like much of the land beside it.
   rivers?: { mask: Uint8Array; cols: number; rows: number } | null;
+  dim?: { value: number }; // 1 = solid, less = see-through (Blocks.tsx, while a 동 is taken apart)
 }) {
+  const surfaceMat = useRef<THREE.MeshStandardMaterial>(null), wallMat = useRef<THREE.MeshStandardMaterial>(null);
+  useFrame(() => {
+    const o = dim?.value ?? 1;
+    for (const m of [surfaceMat.current, wallMat.current]) if (m) { m.opacity = o; m.transparent = o < 0.999; m.depthWrite = o > 0.5; }
+  });
   const [hi, setHi] = useState<Terrain | null>(null);
   const midLat = (bounds.north + bounds.south) / 2;
   const across = Math.max((bounds.east - bounds.west) * 111320 * Math.cos((midLat * Math.PI) / 180), (bounds.north - bounds.south) * 110540);
@@ -174,10 +181,10 @@ export function Ground({ bounds, areas, width, palette, groundMap, onClick, mesh
   return (
     <>
       <mesh ref={meshRef} geometry={built.surface} onClick={onClick}>
-        <meshStandardMaterial map={photo ?? built.texture} alphaMap={built.alpha} alphaTest={0.5} roughness={0.95} metalness={0} />
+        <meshStandardMaterial ref={surfaceMat} map={photo ?? built.texture} alphaMap={built.alpha} alphaTest={0.5} roughness={0.95} metalness={0} />
       </mesh>
       <mesh geometry={built.walls} raycast={() => null}>
-        <meshStandardMaterial color={palette.ground} roughness={1} side={THREE.DoubleSide} />
+        <meshStandardMaterial ref={wallMat} color={palette.ground} roughness={1} side={THREE.DoubleSide} />
       </mesh>
     </>
   );

@@ -7,12 +7,15 @@ import type { Palette } from "./palettes";
 import type { PriceModel } from "./price";
 import styles from "./page.module.css";
 
-// The iPad as a map you touch (instead of reading panels): the city's areas from above, coloured by their 사기 share.
-//   tap                 → one area (the screen takes it apart, as before)
-//   drag a line         → every area the line crosses, in order: the screen draws the line on the ground and shows
-//                         the price along it as a cross-section (Section)
-//   two fingers apart   → open the layers, like the two hands
-//   two fingers moving  → turn and tilt the screen's view
+// The iPad as a map you touch (instead of reading panels): the city's areas, coloured by their 사기 share,
+// on a flat sheet that turns in space like the screen's map.
+//   tap                     → one area (the screen takes it apart)
+//   drag a line             → every area the line crosses, in order: the screen draws the line on the ground and shows
+//                             the price along it as a cross-section (Section)
+//   two fingers moving      → turn (left–right) and tilt (up–down) the sheet, and the screen's view with it
+//   two fingers apart/close → bigger / smaller, here and on the screen
+//   three fingers moving    → move the map, here and on the screen
+// The pillars rise only with the two hands in front of the camera (hands.ts), never with the fingers.
 // Works for Seoul (동), New York (ZIP areas) and London (wards).
 
 // A path: the areas it crosses in order (dong = −1 outside the city), how far it runs in each (km), and the line itself.
@@ -23,22 +26,25 @@ type Ring = [number, number][];
 export type Water = { mask: Uint8Array; cols: number; rows: number; bounds: { west: number; east: number; south: number; north: number } };
 const TAP = 12; // px: a finger that moves less than this is a tap
 const STEP = 4; // px between the points tested along a drawn line
+const DEPTH = 1400; // px: how far the eye is from the sheet (CSS perspective)
+const MAX_TILT = 1.1; // radians the sheet can lean back (about 63°)
 
-export function TouchMap({ areas, model, palette, picked, route, spread, onPick, onRoute, onSpread, onOrbit, areaName, water }: {
+export function TouchMap({ areas, model, palette, picked, route, onPick, onRoute, onOrbit, onZoom, onPan, areaName, water, room = 0 }: {
   areas: District[];
   model: PriceModel | null;
   palette: Palette;
   picked: number | null;
   route: Route | null;
-  spread: number;
   onPick: (area: number | null) => void;
   onRoute: (route: Route) => void;
-  onSpread: (spread: number) => void;
-  onOrbit: (turn: number, tilt: number) => void;
+  onOrbit: (turn: number, tilt: number) => void; // radians, like the hands
+  onZoom: (factor: number) => void; // > 1 = closer
+  onPan: (dx: number, dy: number) => void; // fractions of the map's size
   areaName: (k: number) => string;
   water?: Water | null;
+  room?: number; // 0–1: the share on the right kept free (for the floating panel), so the city first sits left of it
 }) {
-  const box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null);
+  const box = useRef<HTMLDivElement>(null), sheet = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   useEffect(() => {
     const el = box.current;
@@ -54,9 +60,9 @@ export function TouchMap({ areas, model, palette, picked, route, spread, onPick,
     for (const a of areas) for (const [lon, lat] of a.ring as Ring) {
       west = Math.min(west, lon); east = Math.max(east, lon); south = Math.min(south, lat); north = Math.max(north, lat);
     }
-    const kx = Math.cos((((south + north) / 2) * Math.PI) / 180), pad = 24;
-    const scale = Math.min((size.w - 2 * pad) / ((east - west) * kx || 1), (size.h - 2 * pad) / (north - south || 1));
-    const ox = (size.w - (east - west) * kx * scale) / 2, oy = (size.h - (north - south) * scale) / 2;
+    const kx = Math.cos((((south + north) / 2) * Math.PI) / 180), pad = 40, free = size.w * (1 - room);
+    const scale = Math.min((free - 2 * pad) / ((east - west) * kx || 1), (size.h - 2 * pad) / (north - south || 1));
+    const ox = (free - (east - west) * kx * scale) / 2, oy = (size.h - (north - south) * scale) / 2;
     const toPx = (lon: number, lat: number): [number, number] => [ox + (lon - west) * kx * scale, oy + (north - lat) * scale];
     const toLonLat = (x: number, y: number): [number, number] => [west + (x - ox) / (kx * scale), north - (y - oy) / scale];
     const km = (a: [number, number], b: [number, number]) => Math.hypot((b[0] - a[0]) * kx * 111.32, (b[1] - a[1]) * 110.57);
@@ -73,8 +79,29 @@ export function TouchMap({ areas, model, palette, picked, route, spread, onPick,
       const n = a.ring.length || 1;
       return { path, x0, x1, y0, y1, cx: cx / n, cy: cy / n };
     });
-    return { toPx, toLonLat, km, shapes };
-  }, [areas, size]);
+    return { toPx, toLonLat, km, shapes, centre: [free / 2, size.h / 2] as [number, number] };
+  }, [areas, size, room]);
+
+  // ---- The sheet in space: turned, tilted, sized and moved by the fingers --------------
+  // One CSS 3D transform on the sheet. Fingers land on the box (which does not move); toSheet finds the point
+  // of the sheet under a finger, so taps and lines still hit the right area however the sheet is turned.
+  const pose = useRef({ turn: 0, tilt: 0, size: 1, x: 0, y: 0 });
+  const matrix = () => {
+    const { turn, tilt, size: k, x, y } = pose.current, [cx, cy] = view.centre;
+    return new DOMMatrix().translate(cx, cy)
+      .multiply(new DOMMatrix([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -1 / DEPTH, 0, 0, 0, 1])) // perspective
+      .translate(x, y).rotate((tilt * 180) / Math.PI, 0, 0).rotate(0, 0, (turn * 180) / Math.PI).scale(k, k).translate(-cx, -cy);
+  };
+  const place = () => { if (sheet.current) sheet.current.style.transform = matrix().toString(); };
+  useEffect(place); // eslint-disable-line react-hooks/exhaustive-deps
+  const toSheet = ([sx, sy]: [number, number]): [number, number] => {
+    // The sheet point (x, y, 0) that the matrix puts at (sx, sy): two equations, two unknowns
+    const m = matrix();
+    const a1 = m.m11 - sx * m.m14, b1 = m.m21 - sx * m.m24, c1 = sx * m.m44 - m.m41;
+    const a2 = m.m12 - sy * m.m14, b2 = m.m22 - sy * m.m24, c2 = sy * m.m44 - m.m42;
+    const det = a1 * b2 - a2 * b1 || 1e-9;
+    return [(c1 * b2 - c2 * b1) / det, (a1 * c2 - a2 * c1) / det];
+  };
 
   const hitCtx = useMemo(() => (typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d")), []);
   const areaAt = (x: number, y: number) => {
@@ -104,11 +131,13 @@ export function TouchMap({ areas, model, palette, picked, route, spread, onPick,
     return c;
   }, [water, palette]);
   const outline = useMemo(() => { const all = new Path2D(); view.shapes.forEach((s) => all.addPath(s.path)); return all; }, [view]);
-  const drawing = useRef<[number, number][]>([]); // the line under the finger, in px
+  const drawing = useRef<[number, number][]>([]); // the line under the finger, in px of the sheet
+  const [sharp, setSharp] = useState(1); // canvas resolution, raised after the sheet is made bigger
   const draw = () => {
     const c = canvas.current, ctx = c?.getContext("2d");
     if (!c || !ctx) return;
-    const dpr = window.devicePixelRatio || 1;
+    // Sharper when the sheet is made bigger (but not past about 12 million pixels, the iPad's limit for a canvas)
+    const dpr = (window.devicePixelRatio || 1) * Math.max(1, Math.min(sharp, Math.sqrt(12e6 / Math.max(1, size.w * size.h * 4))));
     if (c.width !== Math.round(size.w * dpr)) { c.width = Math.round(size.w * dpr); c.height = Math.round(size.h * dpr); }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, size.w, size.h);
@@ -166,29 +195,30 @@ export function TouchMap({ areas, model, palette, picked, route, spread, onPick,
 
   // ---- Fingers -------------------------------------------------------------------------
   const fingers = useRef(new Map<number, [number, number]>());
-  const gesture = useRef<{ start: [number, number]; moved: boolean; two: null | { d0: number; spread0: number; mid: [number, number] } }>({ start: [0, 0], moved: false, two: null });
-  const spreadNow = useRef(spread);
-  spreadNow.current = spread;
+  // many: the most fingers down since the first touched (2 = turn and size, 3 = move); no tap or line after that
+  const gesture = useRef<{ start: [number, number]; moved: boolean; many: number; d: number; mid: [number, number] }>({ start: [0, 0], moved: false, many: 1, d: 0, mid: [0, 0] });
   const local = (e: React.PointerEvent): [number, number] => {
     const r = box.current!.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
   };
-  const pair = () => {
-    const [a, b] = [...fingers.current.values()];
-    return { d: Math.hypot(b[0] - a[0], b[1] - a[1]), mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] as [number, number] };
+  const spanOf = () => {
+    const all = [...fingers.current.values()];
+    const mid: [number, number] = [all.reduce((t, p) => t + p[0], 0) / all.length, all.reduce((t, p) => t + p[1], 0) / all.length];
+    return { d: all.length > 1 ? Math.hypot(all[1][0] - all[0][0], all[1][1] - all[0][1]) : 0, mid };
   };
 
   const down = (e: React.PointerEvent) => {
     try { (e.target as Element).setPointerCapture(e.pointerId); } catch {} // keep the finger even if it slides off
     fingers.current.set(e.pointerId, local(e));
+    const g = gesture.current;
     if (fingers.current.size === 1) {
-      gesture.current = { start: local(e), moved: false, two: null };
+      gesture.current = { start: toSheet(local(e)), moved: false, many: 1, d: 0, mid: local(e) };
       drawing.current = [];
-    } else if (fingers.current.size === 2) {
-      // A second finger: no line, this is a two-finger gesture
+    } else {
+      // More fingers: no line. Start measuring from here.
       drawing.current = [];
-      const { d, mid } = pair();
-      gesture.current.two = { d0: d, spread0: spreadNow.current, mid };
+      g.many = Math.max(g.many, fingers.current.size);
+      Object.assign(g, spanOf());
       draw();
     }
   };
@@ -196,27 +226,39 @@ export function TouchMap({ areas, model, palette, picked, route, spread, onPick,
     if (!fingers.current.has(e.pointerId)) return;
     const p = local(e);
     fingers.current.set(e.pointerId, p);
-    const g = gesture.current;
-    if (g.two && fingers.current.size >= 2) {
-      const { d, mid } = pair();
-      // Apart = open: the whole way is about half the map's shorter side
-      onSpread(Math.min(1, Math.max(0, g.two.spread0 + (d - g.two.d0) / (0.5 * Math.min(size.w, size.h)))));
-      onOrbit((mid[0] - g.two.mid[0]) * 0.006, (mid[1] - g.two.mid[1]) * 0.004);
-      g.two.mid = mid;
+    const g = gesture.current, n = fingers.current.size;
+    if (g.many > 1) {
+      if (n < 2) return; // one finger left after a gesture: nothing until all are lifted
+      const { d, mid } = spanOf(), dx = mid[0] - g.mid[0], dy = mid[1] - g.mid[1], v = pose.current;
+      if (n >= 3) {
+        // Three fingers: move the map
+        v.x += dx; v.y += dy;
+        onPan(dx / size.w, dy / size.h);
+      } else {
+        // Two fingers: turn and tilt by their movement, size by their distance
+        const turn = dx * 0.006, tilt = dy * 0.004, k = g.d > 0 && d > 0 ? d / g.d : 1;
+        v.turn += turn; // the same way the screen's map turns
+        v.tilt = Math.min(MAX_TILT, Math.max(0, v.tilt + tilt));
+        v.size = Math.min(6, Math.max(0.5, v.size * k));
+        onOrbit(turn, tilt);
+        if (k !== 1) onZoom(k);
+      }
+      g.d = d; g.mid = mid;
+      place();
       return;
     }
-    if (g.two) return; // one finger left after a two-finger gesture: nothing until all are lifted
-    if (!g.moved && Math.hypot(p[0] - g.start[0], p[1] - g.start[1]) > TAP) { g.moved = true; drawing.current = [g.start]; }
+    const q = toSheet(p);
+    if (!g.moved && Math.hypot(q[0] - g.start[0], q[1] - g.start[1]) * pose.current.size > TAP) { g.moved = true; drawing.current = [g.start]; }
     if (g.moved) {
       const last = drawing.current[drawing.current.length - 1];
-      if (Math.hypot(p[0] - last[0], p[1] - last[1]) >= 6) { drawing.current.push(p); draw(); }
+      if (Math.hypot(q[0] - last[0], q[1] - last[1]) * pose.current.size >= 6) { drawing.current.push(q); draw(); }
     }
   };
   const up = (e: React.PointerEvent) => {
     if (!fingers.current.delete(e.pointerId)) return;
     if (fingers.current.size) return;
     const g = gesture.current;
-    if (g.two) return;
+    if (g.many > 1) { setSharp(Math.min(3, pose.current.size)); return; }
     if (!g.moved) {
       const k = areaAt(...g.start);
       onPick(k >= 0 && byArea.has(k) ? k : null);
@@ -229,7 +271,7 @@ export function TouchMap({ areas, model, palette, picked, route, spread, onPick,
     const samples: { x: number; y: number; inside: boolean }[] = [];
     for (let j = 1; j < line.length; j++) {
       const [ax, ay] = line[j - 1], [bx, by] = line[j];
-      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / STEP));
+      const steps = Math.max(1, Math.ceil((Math.hypot(bx - ax, by - ay) * pose.current.size) / STEP));
       for (let s = 0; s < steps; s++) {
         const x = ax + ((bx - ax) * s) / steps, y = ay + ((by - ay) * s) / steps;
         const x2 = ax + ((bx - ax) * (s + 1)) / steps, y2 = ay + ((by - ay) * (s + 1)) / steps;
@@ -253,7 +295,9 @@ export function TouchMap({ areas, model, palette, picked, route, spread, onPick,
 
   return (
     <div ref={box} className={styles.touchMap} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
-      <canvas ref={canvas} style={{ width: size.w, height: size.h }} />
+      <div ref={sheet} className={styles.touchSheet}>
+        <canvas ref={canvas} style={{ width: size.w, height: size.h }} />
+      </div>
     </div>
   );
 }
@@ -323,21 +367,21 @@ export function Section({ route, model, money, areaName, palette, big = false }:
   );
 }
 
-// The whole iPad in touch mode: the map on the left, what was picked on the right.
-export function TouchPanel({ title, top, onPanels, areas, model, palette, picked, route, spread, onPick, onRoute, onSpread, onOrbit, areaName, label, money, link, water }: {
+// The whole iPad in touch mode: the map fills it; what was picked floats over it on the right, see-through.
+export function TouchPanel({ title, top, areas, model, palette, picked, route, spread, onPick, onRoute, onOrbit, onZoom, onPan, areaName, label, money, link, water }: {
   title: string;
-  top: React.ReactNode; // the city buttons
-  onPanels: () => void; // back to the panels (tweaks)
+  top: React.ReactNode; // the city switcher
   areas: District[];
   model: PriceModel | null;
   palette: Palette;
   picked: number | null;
   route: Route | null;
-  spread: number;
+  spread: number; // from the hands only: shown, not changed here
   onPick: (area: number | null) => void;
   onRoute: (route: Route | null) => void;
-  onSpread: (spread: number) => void;
   onOrbit: (turn: number, tilt: number) => void;
+  onZoom: (factor: number) => void;
+  onPan: (dx: number, dy: number) => void;
   areaName: (k: number) => string;
   label?: (k: number) => string; // a shorter name, on the map and in the cross-section
   money: (x: number) => string;
@@ -347,23 +391,22 @@ export function TouchPanel({ title, top, onPanels, areas, model, palette, picked
   const short = label ?? areaName;
   const mine = model?.dongs.find((d) => d.dong === picked) ?? null;
   return (
-    <main className={styles.touchView}>
-      <section className={styles.touchLeft}>
-        <div className={styles.touchBar}>
-          <div className={styles.tabs}>{top}</div>
-          <button className={styles.explode} onClick={onPanels}>패널 · 설정</button>
-        </div>
-        {areas.length ? (
-          <TouchMap areas={areas} model={model} palette={palette} picked={picked} route={route} spread={spread}
-            onPick={(k) => { onRoute(null); onPick(k); }} onRoute={(r) => { onPick(null); onRoute(r); }}
-            onSpread={onSpread} onOrbit={onOrbit} areaName={short} water={water} />
-        ) : <p className={styles.small}>지도 불러오는 중…</p>}
+    <main className={styles.touchView} style={{ background: palette.bg }}>
+      {areas.length ? (
+        <TouchMap areas={areas} model={model} palette={palette} picked={picked} route={route} room={0.36}
+          onPick={(k) => { onRoute(null); onPick(k); }} onRoute={(r) => { onPick(null); onRoute(r); }}
+          onOrbit={onOrbit} onZoom={onZoom} onPan={onPan} areaName={short} water={water} />
+      ) : <p className={styles.touchLoading}>지도 불러오는 중…</p>}
+      <div className={styles.touchTop}>{top}</div>
+      <div className={styles.touchFoot}>
         <p className={styles.touchHint}>
-          <b>톡</b> 동네 하나 · <b>쓱 긋기</b> 지나간 동네 모두 · <b>두 손가락 벌리기</b> 가격 올리기 · <b>두 손가락 끌기</b> 돌리기
+          <b>톡</b> 동네 하나 · <b>쓱 긋기</b> 지나간 동네 모두 · <b>두 손가락</b> 돌리기 · 기울이기 · 오므려 크기 · <b>세 손가락</b> 옮기기
         </p>
-        <div className={styles.touchSpread}><i style={{ width: `${spread * 100}%`, background: palette.buy }} /></div>
+        <div className={styles.touchSpread}>
+          기둥: 카메라 앞에서 두 손을 벌려요 <span><i style={{ width: `${spread * 100}%`, background: palette.buy }} /></span>
+        </div>
         {link}
-      </section>
+      </div>
       <aside className={styles.touchSide}>
         <h1>{title}</h1>
         {!model ? (
@@ -378,7 +421,7 @@ export function TouchPanel({ title, top, onPanels, areas, model, palette, picked
             <h2>{mine ? areaName(mine.dong) : "평균"}</h2>
             <Breakdown model={model} area={picked} money={money} palette={palette} className={styles.partBars} />
             {mine && <button className={styles.explode} onClick={() => onPick(null)}>선택 지우기</button>}
-            {!mine && <p className={styles.small}>지도에서 동네를 톡 누르거나, 손가락으로 쓱 그어 보세요. 금색이 진할수록 값에서 사기 몫이 커요.</p>}
+            {!mine && <p className={styles.small}>지도에서 동네를 톡 누르거나, 손가락으로 쓱 그어 보세요. 진할수록 값에서 사기 몫이 커요.</p>}
           </>
         )}
       </aside>

@@ -797,61 +797,92 @@
   color: #111;
 }
 
-/* ---- iPad touch mode (Touch.tsx): the map to touch on the left, what was picked on the right ---- */
+/* ---- iPad touch mode (Touch.tsx): the map fills the iPad; what was picked floats over it on the right ---- */
 .touchView {
   position: fixed;
   inset: 0;
-  display: grid;
-  grid-template-columns: 62% 38%;
+  overflow: hidden;
   background: #0b0d10;
   color: #e8e4da;
 }
 
-.touchLeft {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  padding: 12px;
-}
-
-.touchBar {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 8px;
-  align-items: start;
-}
-
-.touchBar .explode {
-  width: auto;
-  padding: 7px 12px;
-}
-
+/* The map: a sheet in space (turned by a CSS 3D transform in Touch.tsx) */
 .touchMap {
-  position: relative;
-  flex: 1;
-  min-height: 0;
+  position: absolute;
+  inset: 0;
   touch-action: none; /* the fingers are ours: no page scroll or browser zoom */
   user-select: none;
   -webkit-user-select: none;
 }
 
-.touchMap canvas {
+.touchSheet {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.touchSheet canvas {
   position: absolute;
   inset: 0;
 }
 
+.touchLoading {
+  position: absolute;
+  left: 32%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  opacity: 0.6;
+}
+
+/* Over the map, left of the floating panel: the city switcher on top, the hint and the hands' spread below */
+.touchTop,
+.touchFoot {
+  position: absolute;
+  left: 0;
+  width: 64%;
+  display: grid;
+  justify-items: center;
+  pointer-events: none; /* fingers go through to the map, except on the controls */
+}
+
+.touchTop {
+  top: 14px;
+}
+
+.touchTop > *,
+.touchFoot > * {
+  pointer-events: auto;
+}
+
+.touchFoot {
+  bottom: 14px;
+  gap: 6px;
+}
+
 .touchHint {
-  margin: 6px 0 4px;
+  margin: 0;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(10, 12, 16, 0.55);
   font-size: 13px;
-  opacity: 0.75;
+  opacity: 0.85;
   text-align: center;
 }
 
 .touchSpread {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  opacity: 0.8;
+}
+
+.touchSpread span {
+  width: 160px;
   height: 4px;
   border-radius: 2px;
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.12);
   overflow: hidden;
 }
 
@@ -860,10 +891,20 @@
   height: 100%;
 }
 
+/* The floating panel: see-through, the map shows behind it */
 .touchSide {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  bottom: 88px;
+  width: 34%;
   overflow-y: auto;
-  padding: 16px 18px 80px;
-  border-left: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 18px 20px 24px;
+  border-radius: 20px;
+  background: rgba(14, 16, 20, 0.5);
+  backdrop-filter: blur(18px) saturate(1.2);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
 }
 
 .touchSide h1 {
@@ -873,7 +914,98 @@
 
 .touchView .link {
   position: static;
-  margin-top: 6px;
+}
+
+/* The city switcher: a drum of names, the chosen one in front (CityPicker.tsx) */
+.cityPicker {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(10, 12, 16, 0.55);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.cityArrow {
+  width: 40px;
+  height: 44px;
+  border: 0;
+  background: none;
+  color: #fff;
+  font-size: 34px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cityDrum {
+  position: relative;
+  width: 260px;
+  height: 52px;
+  perspective: 500px;
+}
+
+.cityName {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  margin: -26px 0 0 -60px;
+  width: 120px;
+  height: 52px;
+  border: 0;
+  background: none;
+  color: #fff;
+  font: inherit;
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.45s;
+}
+
+/* Round buttons, bottom right: the hands (✋) and the colour theme */
+.roundDock {
+  display: flex;
+  gap: 12px;
+}
+
+.handsDock > .palettes {
+  padding: 8px;
+  border-radius: 12px;
+  background: rgba(10, 12, 16, 0.92);
+}
+
+.roundButton {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(10, 12, 16, 0.7);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #fff;
+  font-size: 24px;
+  cursor: pointer;
+}
+
+.roundButton.active {
+  background: #ffd54a;
+  color: #111;
+}
+
+/* The colour theme icon: the city's 살기 and 사기 colours, half and half */
+.themeIcon {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
 }
 
 /* The price along a drawn line (Section in Touch.tsx), on the iPad and beside the map on the screen */
@@ -962,4 +1094,28 @@
   font: inherit;
   font-size: 13px;
   cursor: pointer;
+}
+
+/* The exhibition screen is low-resolution: its words bigger, so they read from a few steps away */
+.onScreen .formula {
+  font-size: clamp(20px, 2.1vw, 42px);
+}
+
+.onScreen .legend {
+  gap: 18px;
+  padding: 10px 22px;
+  font-size: 20px;
+}
+
+.onScreen .legend .water {
+  width: 16px;
+  height: 16px;
+}
+
+.onScreen .sectionScreen {
+  width: 30%;
+}
+
+.onScreen .sectionScreen .section p {
+  font-size: clamp(15px, 1.15vw, 24px);
 }

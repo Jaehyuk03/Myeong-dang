@@ -91,7 +91,7 @@ function shapeOf(hand: NormalizedLandmark[], was: Shape | undefined): Shape {
 
 // Each way of spreading keeps its own calibration: side by side the palms travel further than one over the other.
 const savedKey = (axis: SpreadAxis) => (axis === "vertical" ? SAVED + "-vertical" : SAVED);
-const startCalibration = (axis: SpreadAxis): Calibration => (axis === "vertical" ? { closed: 0.08, open: 0.6 } : { closed: 0.15, open: 0.75 });
+const startCalibration = (axis: SpreadAxis): Calibration => (axis === "vertical" ? { closed: 0.08, open: 0.6 } : { closed: 0.12, open: 0.62 });
 function loadCalibration(axis: SpreadAxis): Calibration {
   try {
     const saved = JSON.parse(localStorage.getItem(savedKey(axis)) ?? "");
