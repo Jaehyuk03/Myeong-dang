@@ -8,6 +8,7 @@ import type { CityKey } from "./cities";
 import { Exploded, type Sheet } from "./Exploded";
 import { Blocks, COLUMN_STYLES, type BuyLook, type ColumnStyle } from "./Blocks";
 import { Breakdown, Layers } from "./Layers";
+import { Section, TouchPanel, routeSummary, type Route } from "./Touch";
 import { Gap, type GapControl, type GapStyle, type HyeolLine, type LayerBase, type LayerLook, type LiveFill, type PickMark, type PostShape } from "./Gap";
 import { useHands, type HandActions, type HandStatus, type Point, type SpreadAxis } from "./hands";
 import { useShared, useSync, type Role } from "./sync";
@@ -217,8 +218,19 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   // Which city the screen shows. New York and London are CityMap.tsx; spread, pick and the hands carry over.
   const [city, setCity] = useShared<"seoul" | CityKey>(sync, "city", "seoul");
   const [cityPick, setCityPick] = useShared<number | null>(sync, "cityPick", null);
-  const chooseCity = (c: "seoul" | CityKey) => { setCity(c); setCityPick(null); };
   const [gapPick, setGapPick] = useShared<number | null>(sync, "gapPick", null); // picked 동 in the 살기 · 사기 view
+  // A line drawn on the iPad's touch map: every area it crosses (Touch.tsx). One pick or one line, never both.
+  const [route, setRoute] = useShared<Route | null>(sync, "route", null);
+  const chooseCity = (c: "seoul" | CityKey) => { setCity(c); setCityPick(null); setRoute(null); };
+  const pickOne = (k: number | null) => { setRoute(null); setGapPick(k); };
+  const [touch, setTouch] = useState(true); // the iPad: the map to touch (true) or the panels and tweaks (false)
+  const cityButtons = (
+    <>
+      {([["seoul", "서울"], ["nyc", "뉴욕"], ["london", "런던"]] as const).map(([c, label]) => (
+        <button key={c} className={city === c ? styles.active : ""} onClick={() => chooseCity(c)}>{label}</button>
+      ))}
+    </>
+  );
 
   // The satellite photo is loaded the first time it is turned on (about 100 tiles through /api/satellite).
   const wantSatellite = !!show.satellite;
@@ -561,9 +573,25 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
       <>
         <CityMap city={city} role={role} spread={spread} onSpread={setSpread} pick={cityPick} onPick={setCityPick}
           onCity={chooseCity} control={gapControl} columns={columnStyle} buyLook={buyLook}
+          route={route} onRoute={setRoute} touch={touch} onTouch={setTouch} onOrbit={remoteActions.orbit} cityButtons={cityButtons}
           link={role === "solo" ? undefined : { text: `${role === "screen" ? "스크린" : "아이패드"} · ${sync.status}`, connected: sync.connected }} />
         {role !== "screen" && handsDock}
         <div ref={cursorEl} className={styles.handCursor} style={{ display: "none", color: palette.mark }}><i /><span ref={cursorName} /></div>
+      </>
+    );
+  }
+
+  const link = role === "solo" ? null : (
+    <p className={`${styles.link} ${sync.connected ? styles.linked : ""}`}>{role === "screen" ? "스크린" : "아이패드"} · {sync.status}</p>
+  );
+  if (role === "ipad" && touch && tab === "gap") {
+    return (
+      <>
+        <TouchPanel title="명당 · 서울" top={cityButtons} onPanels={() => setTouch(false)} areas={dongs} model={model} palette={palette}
+          picked={gapPick} route={route} spread={spread} onPick={setGapPick} onRoute={setRoute} onSpread={setSpread}
+          onOrbit={remoteActions.orbit} areaName={dongName} label={(k) => dongs[k].name} money={eokText} link={link}
+          water={terrain && fs ? { mask: fs.isWater, cols: terrain.cols, rows: terrain.rows, bounds: terrain.bounds } : null} />
+        {handsDock}
       </>
     );
   }
@@ -585,8 +613,8 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
           {tab === "gap" ? (
             cellDong && fsTotal && (gapStyle === "blocks" ? (model && (
               <Blocks terrain={terrain} isWater={fs.isWater} cellArea={cellDong} areas={dongs} model={model} money={eokText}
-                spread={spread} onSpread={wheelSpread} palette={palette} picked={gapPick} onPick={setGapPick} control={gapControl}
-                groundMap={show.satellite ? satelliteMap : null} areaName={(k) => dongs[k].name} columns={columnStyle} buyLook={buyLook} cells={cells} />
+                spread={spread} onSpread={wheelSpread} palette={palette} picked={gapPick} onPick={pickOne} control={gapControl}
+                groundMap={show.satellite ? satelliteMap : null} areaName={(k) => dongs[k].name} columns={columnStyle} buyLook={buyLook} cells={cells} route={route} />
             )) : gapStyle === "layers" ? (model && (
               <Layers terrain={terrain} isWater={fs.isWater} cellArea={cellDong} areas={dongs} model={model} money={eokText}
                 spread={spread} onSpread={wheelSpread} palette={palette} picked={gapPick} onPick={setGapPick} control={gapControl}
@@ -625,12 +653,19 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
       {/* The formula, always on the map: the numbers fill up as the hands open. */}
       {tab === "gap" && model && role !== "ipad" && ((m) => {
         const avg = (f: (d: (typeof m.dongs)[number]) => number) => m.dongs.reduce((t, d) => t + f(d), 0) / (m.dongs.length || 1);
-        const actual = gapMine ? gapMine.actual : avg((d) => d.actual), live = gapMine ? gapMine.live : avg((d) => d.live);
+        const along = route ? routeSummary(route, m) : null; // a drawn line: the average along it
+        const actual = along ? along.actual : gapMine ? gapMine.actual : avg((d) => d.actual);
+        const live = along ? along.live : gapMine ? gapMine.live : avg((d) => d.live);
         const buy = actual - live, s = Math.min(1, Math.max(0, spread));
         return (
           <div style={{ ...(role === "screen" || framePreview ? SCREEN_FRAME : { position: "absolute", inset: 0 }), pointerEvents: "none" }}>
+            {route && gapStyle === "blocks" && (
+              <div className={styles.sectionScreen}>
+                <Section route={route} model={m} money={eokText} areaName={(k) => dongs[k].name} palette={palette} big />
+              </div>
+            )}
             <p className={styles.formula}>
-              <span>{gapMine ? dongName(gapMine.dong) : "서울 평균"} · 84㎡</span>
+              <span>{along ? `그은 선 · 동 ${along.count}곳 평균` : gapMine ? dongName(gapMine.dong) : "서울 평균"} · 84㎡</span>
               실거래가 <b>{eokText(actual * s)}</b> − <span style={{ color: palette.live }}>살기 값 <b>{eokText(live * s)}</b></span>
               {" = "}<span style={{ color: palette.buy }}>사기 값 <b>{eokText(buy * s)}</b> ({Math.round((buy / actual) * 100 * s)}%)</span>
             </p>
@@ -643,6 +678,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
       <div className={`${styles.drawer} ${panelOpen ? "" : styles.folded}`}>
       <aside className={`${styles.panel} ${styles.leftPanel}`}>
         <h1>명당 지도 · 서울</h1>
+        {role === "ipad" && tab === "gap" && <button className={styles.explode} onClick={() => setTouch(true)}>✋ 터치 지도로</button>}
         <div className={styles.tabs}>
           <button className={styles.active}>서울</button>
           <button onClick={() => chooseCity("nyc")}>뉴욕</button>
@@ -945,7 +981,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
             <p className={styles.small}>84㎡ 기준 실제 값 · 막대 = 살기 | 사기</p>
             <ul className={styles.gapList}>
               {gapList.map((d) => (
-                <li key={d.dong} className={gapPick === d.dong ? styles.active : ""} onClick={() => setGapPick(d.dong)}>
+                <li key={d.dong} className={gapPick === d.dong ? styles.active : ""} onClick={() => pickOne(d.dong)}>
                   <span>{dongName(d.dong)}</span>
                   <i><b style={{ width: `${(d.live / d.actual) * 100}%`, background: palette.blue }} /><b style={{ flex: 1, background: palette.buy }} /></i>
                   <em>{eok84(d.actual).toFixed(1)}억</em>

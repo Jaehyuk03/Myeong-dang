@@ -11,6 +11,7 @@ import type { District } from "./modern";
 import type { Palette } from "./palettes";
 import type { PriceModel } from "./price";
 import type { Terrain } from "./terrain";
+import type { Route } from "./Touch";
 
 // 블록 (해결안): the price of every 동 as a stacked bar standing on the map.
 //
@@ -92,7 +93,7 @@ const LOW = 4.5; // world units for the highest price in the 100 m styles: low, 
 
 const smooth = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 
-export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread, onSpread, palette, picked, onPick, groundMap, areaName, control, columns = "dense", buyLook = "solid", cells, waterBelow, rivers }: {
+export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread, onSpread, palette, picked, onPick, groundMap, areaName, control, columns = "dense", buyLook = "solid", cells, waterBelow, rivers, route }: {
   terrain: Terrain;
   isWater: Uint8Array;
   cellArea: Int16Array;
@@ -112,6 +113,7 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
   cells?: { live: Float32Array; price: Float32Array } | null; // each grid cell's own 살기 값 and price (cellValues in price.ts)
   waterBelow?: number; // for the ground's water (see Ground.tsx)
   rivers?: { mask: Uint8Array; cols: number; rows: number } | null; // more water for the ground (see Ground.tsx)
+  route?: Route | null; // a line drawn on the iPad: drawn on the ground, its areas lit, the rest faded back
 }) {
   const { cols, rows, bounds } = terrain;
   const scale = WIDTH / Math.max(cols, rows);
@@ -166,6 +168,19 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
     return Array.from(sum, (v, k) => (count[k] ? (v / count[k]) * up : 0));
   }, [areas, cellArea, terrain, up]);
 
+  // ---- A line drawn on the iPad: the areas it crosses, and the line itself as a tube lying on the ground ----
+  const onRoute = useMemo(() => (route ? new Set(route.runs.map((r) => r.dong)) : null), [route]);
+  const routeTube = useMemo(() => {
+    if (!route || route.points.length < 2) return null;
+    const points = route.points.map(([lon, lat]) => {
+      const [x, z] = toWorld(lon, lat);
+      const c = Math.min(cols - 1, Math.max(0, Math.floor((x / W + 0.5) * cols))), r = Math.min(rows - 1, Math.max(0, Math.floor((z / D + 0.5) * rows)));
+      return new THREE.Vector3(x, Math.max(0, terrain.height[r * cols + c]) * up + 0.15, z);
+    });
+    return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), points.length * 4, 0.1, 6, false);
+  }, [route, W, D, cols, rows, terrain, up]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => routeTube?.dispose(), [routeTube]);
+
   // ---- All blocks as one mesh, built fully open; the shader above raises them with the spread. ----
   const blocks = useMemo(() => {
     const parts: THREE.BufferGeometry[][] = [[], []]; // [살기 blocks, 사기 blocks]
@@ -212,11 +227,12 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
       for (let i = 0; i < color.count; i++) {
         c.set(tone);
         if (picked != null) c.lerp(bg, dong.getX(i) === picked ? 0.85 : 0.6);
+        else if (onRoute && !onRoute.has(dong.getX(i))) c.lerp(bg, 0.75);
         color.setXYZ(i, c.r, c.g, c.b);
       }
       color.needsUpdate = true;
     }
-  }, [blocks, palette, picked]);
+  }, [blocks, palette, picked, onRoute]);
 
   // ---- Finer styles: one pillar per grid point ---------------------------------------------
   // Each pillar (or plate) is one instance: where it stands, its height fully open (h), how far up it starts (lift), its colour.
@@ -274,14 +290,15 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
       items.forEach((p, n) => {
         dummy.position.set(p.x, p.base, p.z); dummy.scale.set(fine.width, 1, fine.width); dummy.updateMatrix();
         mesh.setMatrixAt(n, dummy.matrix);
-        mesh.setColorAt(n, c.copy(p.color ?? color).lerp(bg, picked == null || p.dong === picked ? 0 : 0.6));
+        const faded = picked != null ? p.dong !== picked : !!onRoute && !onRoute.has(p.dong);
+        mesh.setColorAt(n, c.copy(p.color ?? color).lerp(bg, faded ? (picked != null ? 0.6 : 0.75) : 0));
       });
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     };
     put(liveInst.current, fine.live, new THREE.Color(palette.live));
     put(buyInst.current, fine.buy, new THREE.Color(palette.buy));
-  }, [fine, palette, picked]);
+  }, [fine, palette, picked, onRoute]);
 
   // ---- The ground: Ground.tsx; the satellite photo, when it is on, needs the grid it was made for ----
   const photo = useMemo(() => (groundMap ? { ...groundMap, cols, rows } : null), [groundMap, cols, rows]);
@@ -457,6 +474,13 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
 
       {/* 1. The real ground */}
       <Ground bounds={terrain.bounds} areas={areas} width={WIDTH} palette={palette} groundMap={photo} onClick={click} meshRef={groundMesh} waterBelow={waterBelow} rivers={rivers} />
+
+      {/* The drawn line, always on top so the pillars do not hide it */}
+      {routeTube && (
+        <mesh geometry={routeTube} renderOrder={8} raycast={() => null}>
+          <meshBasicMaterial color={palette.mark} depthTest={false} transparent opacity={0.95} />
+        </mesh>
+      )}
 
       {/* 2 + 3. 살기 blocks and 사기 blocks */}
       {fine ? (

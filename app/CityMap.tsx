@@ -7,6 +7,7 @@ import { CITIES, type City, type CityKey } from "./cities";
 import { computeScores, type Scores } from "./fengshui";
 import { Breakdown } from "./Layers";
 import { Blocks, type BuyLook, type ColumnStyle } from "./Blocks";
+import { Section, TouchPanel, routeSummary, type Route } from "./Touch";
 import type { GapControl } from "./Gap";
 import { districtOfCells, type District } from "./modern";
 import { PALETTES } from "./palettes";
@@ -90,7 +91,7 @@ export const SCREEN_FRAME: React.CSSProperties = {
   width: "min(100vw, calc(100vh * 1920 / 602))", height: "auto", aspectRatio: "1920 / 602",
 };
 
-export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, onSpread, pick: sharedPick, onPick, onCity, control, link, columns, buyLook }: {
+export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, onSpread, pick: sharedPick, onPick, onCity, control, link, columns, buyLook, route = null, onRoute, touch = false, onTouch, onOrbit, cityButtons }: {
   city: CityKey;
   role?: Role;
   spread?: number;
@@ -102,6 +103,12 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
   link?: { text: string; connected: boolean };
   columns?: ColumnStyle; // the Seoul tweaks (Blocks.tsx), so all three cities look alike
   buyLook?: BuyLook;
+  route?: Route | null; // a line drawn on the iPad's touch map (Touch.tsx)
+  onRoute?: (route: Route | null) => void;
+  touch?: boolean; // the iPad: the map to touch instead of the panels
+  onTouch?: (touch: boolean) => void;
+  onOrbit?: (turn: number, tilt: number) => void;
+  cityButtons?: React.ReactNode;
 }) {
   const city = CITIES[cityKey];
   const router = useRouter();
@@ -224,6 +231,17 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
     .sort((a, b) => sign * (b.percent - a.percent))
     .map((c) => `${c.label} ${c.percent > 0 ? "+" : ""}${c.percent.toFixed(1)}%`).join(", ") || "없음";
 
+  const pickOne = (k: number | null) => { onRoute?.(null); setPick(k); };
+  if (role === "ipad" && touch) {
+    return (
+      <TouchPanel title={`명당 · ${city.name}`} top={cityButtons} onPanels={() => onTouch?.(false)} areas={areas} model={model} palette={palette}
+        picked={pick} route={route} spread={spread} onPick={setPick} onRoute={(r) => onRoute?.(r)} onSpread={setSpread}
+        onOrbit={(turn, tilt) => onOrbit?.(turn, tilt)} areaName={(k) => areaName[k] ?? ""} money={city.money}
+        water={terrain && fs ? { mask: fs.isWater, cols: terrain.cols, rows: terrain.rows, bounds: terrain.bounds } : null}
+        link={link && <p className={`${styles.link} ${link.connected ? styles.linked : ""}`}>{link.text}</p>} />
+    );
+  }
+
   return (
     <main className={`${styles.container} ${role === "ipad" ? styles.ipad : ""}`}>
       {link && <p className={`${styles.link} ${link.connected ? styles.linked : ""}`}>{link.text}</p>}
@@ -234,8 +252,8 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
           <color attach="background" args={[palette.bg]} />
           {model && (
             <Blocks terrain={terrain} isWater={fs.isWater} cellArea={cellArea} areas={areas} model={model} money={city.money}
-              spread={spread} onSpread={wheelSpread} palette={palette} picked={pick} onPick={setPick} control={control}
-              areaName={(k) => areaName[k]} columns={columns} buyLook={buyLook} cells={cells} waterBelow={city.waterBelow} rivers={rivers} />
+              spread={spread} onSpread={wheelSpread} palette={palette} picked={pick} onPick={pickOne} control={control}
+              areaName={(k) => areaName[k]} columns={columns} buyLook={buyLook} cells={cells} waterBelow={city.waterBelow} rivers={rivers} route={route} />
           )}
         </Canvas>
       ) : (
@@ -245,12 +263,19 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
       {/* The formula, always on the map: the numbers fill up as the hands open (as in Seoul). */}
       {model && role !== "ipad" && terrain && ((m) => {
         const avg = (f: (d: (typeof m.dongs)[number]) => number) => m.dongs.reduce((t, d) => t + f(d), 0) / (m.dongs.length || 1);
-        const actual = mine ? mine.actual : avg((d) => d.actual), lv = mine ? mine.live : avg((d) => d.live);
+        const along = route ? routeSummary(route, m) : null; // a drawn line: the average along it
+        const actual = along ? along.actual : mine ? mine.actual : avg((d) => d.actual);
+        const lv = along ? along.live : mine ? mine.live : avg((d) => d.live);
         const buy = actual - lv, s = Math.min(1, Math.max(0, spread));
         return (
           <div style={{ ...(role === "screen" ? SCREEN_FRAME : { position: "absolute", inset: 0 }), pointerEvents: "none" }}>
+            {route && (
+              <div className={styles.sectionScreen}>
+                <Section route={route} model={m} money={city.money} areaName={(k) => areaName[k] ?? ""} palette={palette} big />
+              </div>
+            )}
             <p className={styles.formula}>
-              <span>{mine ? areaName[mine.dong] : `${city.name} 평균`} · 한 채</span>
+              <span>{along ? `그은 선 · ${along.count}곳 평균` : mine ? areaName[mine.dong] : `${city.name} 평균`} · 한 채</span>
               실거래가 <b>{city.money(actual * s)}</b> − <span style={{ color: palette.live }}>살기 값 <b>{city.money(lv * s)}</b></span>
               {" = "}<span style={{ color: palette.buy }}>사기 값 <b>{city.money(buy * s)}</b> ({Math.round((buy / actual) * 100 * s)}%)</span>
             </p>
@@ -269,6 +294,7 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
         </h1>
         {panelOpen && (
           <>
+            {role === "ipad" && <button className={styles.explode} onClick={() => onTouch?.(true)}>✋ 터치 지도로</button>}
             <div className={styles.tabs}>
               <button onClick={() => goTo("seoul")}>서울</button>
               <button className={city.key === "nyc" ? styles.active : ""} onClick={() => goTo("nyc")}>뉴욕</button>
@@ -331,7 +357,7 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
           <p className={styles.small}>한 채 실거래가 · 막대 = 살기 | 사기</p>
           <ul className={styles.gapList}>
             {ranking.map((d) => (
-              <li key={d.dong} className={pick === d.dong ? styles.active : ""} onClick={() => setPick(d.dong)}>
+              <li key={d.dong} className={pick === d.dong ? styles.active : ""} onClick={() => pickOne(d.dong)}>
                 <span>{areaName[d.dong]}</span>
                 <i><b style={{ width: `${(d.live / d.actual) * 100}%`, background: palette.live }} /><b style={{ flex: 1, background: palette.buy }} /></i>
                 <em>{city.money(d.actual)}</em>
