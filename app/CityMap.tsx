@@ -87,10 +87,11 @@ const FEATURES: Feature[] = [
 // On the screen and the iPad, MyeongdangMap hands in the shared spread, pick and city (so they follow the relay and the hands).
 type Shared<T> = React.Dispatch<React.SetStateAction<T>>;
 // The screen of the show: the left wall, 1920 × 602. The map keeps that shape, as large as the window allows, black around it.
-// It sits a set distance down the window (--frame-top, set by ScreenPlace.tsx), so it ends where the wall meets the floor.
+// On the screen, ScreenPlace.tsx sets how far down the window it sits (--frame-top), so it ends where the wall meets the
+// floor, and how much taller than 1920 × 602 it is (--frame-stretch, 1 = that shape).
 export const SCREEN_FRAME: React.CSSProperties = {
   position: "absolute", left: "50%", top: "var(--frame-top, 0px)", transform: "translateX(-50%)",
-  width: "min(100vw, calc(100vh * 1920 / 602))", height: "auto", aspectRatio: "1920 / 602",
+  width: "min(100vw, calc(100vh * 1920 / 602))", height: "calc(min(100vh, 100vw * 602 / 1920) * var(--frame-stretch, 1))",
 };
 
 export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, onSpread, pick: sharedPick, onPick, onCity, control, link, columns, buyLook, palette = PALETTES[1], route = null, onRoute, touch = false, onTouch, onPose, pose, cityButtons, cityPicker, handsButton, lang = "ko" }: {

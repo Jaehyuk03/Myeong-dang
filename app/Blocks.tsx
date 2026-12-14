@@ -500,7 +500,8 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
     const p = pose?.current ?? null;
     if (orbit && (p || glide.current > 0)) {
       if (!p) glide.current--;
-      const half = Math.tan(((camera as THREE.PerspectiveCamera).fov * Math.PI) / 360), aspect = 3.2; // the screen is 3.2 times wider than high
+      const cam = camera as THREE.PerspectiveCamera;
+      const half = Math.tan((cam.fov * Math.PI) / 360), aspect = cam.aspect; // the screen's own shape: 3.2 times wider than high, less when made taller
       const view = new THREE.Spherical().setFromVector3(camera.position.clone().sub(orbit.target));
       let dist = 27, phi = 0.95, theta = p ? p.turn : view.theta;
       const right = () => new THREE.Vector3(Math.cos(theta), 0, -Math.sin(theta)), ahead = () => new THREE.Vector3(-Math.sin(theta), 0, -Math.cos(theta));
