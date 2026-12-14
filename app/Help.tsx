@@ -110,16 +110,16 @@ export const HELP: Item[] = [
       <>
         <p>바닥은 서울의 실제 지형. 100m마다 기둥이 하나씩 서요.</p>
         <p>아래 기둥은 <Live f={f}>살기 값</Live>, 그 위는 <Buy f={f}>사기 값</Buy>. 높이가 곧 돈이에요.</p>
-        <p>두 손바닥을 위로 하고 들어 올리면 땅에서 솟고, 동을 고르면 탑으로 분해돼요.</p>
+        <p>한 손으로 집어서 끌어올리면 땅에서 솟고, 동을 고르면 탑으로 분해돼요.</p>
       </>
     ),
     note: (f) => (
       <>
-        <Do>카메라 앞에서 두 손을 펴고, 손바닥을 위로 한 채 천천히 들어 올려요. 내릴 땐 손바닥을 뒤집어 내려요.</Do>
+        <Do>카메라 앞에서 한 손의 엄지와 검지로 집은 채 천천히 끌어올려요. 내릴 땐 집은 채 내려요.</Do>
         <Say lines={[
           <>바닥은 서울의 실제 지형이고, 100m마다 기둥이 하나씩 섭니다.</>,
-          <>두 손바닥으로 들어 올리면 기둥이 솟습니다. 아래가 <Live f={f}>살기 값</Live>, 위에 얹힌 것이 <Buy f={f}>사기 값</Buy>. 높이가 곧 돈입니다.</>,
-          <>땅에 묻혀 있던 값을 손으로 떠받쳐 들어 올리는 동작입니다. 손바닥을 뒤집어 누르면 다시 땅으로 내려갑니다.</>,
+          <>손으로 집어 끌어올리면 기둥이 솟습니다. 아래가 <Live f={f}>살기 값</Live>, 위에 얹힌 것이 <Buy f={f}>사기 값</Buy>. 높이가 곧 돈입니다.</>,
+          <>땅에 묻혀 있던 값을 손끝으로 집어 끌어올리는 동작입니다. 집은 채 내리면 다시 땅으로 내려갑니다.</>,
           <>아이패드로 동을 고르면, 그 자리의 기둥이 조각으로 나뉘어 탑이 됩니다.</>,
         ]} />
         <More title={MORE}>
@@ -273,7 +273,7 @@ export const HELP: Item[] = [
           <>명당은 원래 살기 좋은 땅이었습니다. 이 작품은 오늘 서울의 집값으로, 그 땅의 값을 다시 재 보았습니다.</>,
           <>서울 평균, 집값의 {f.avgBuyShare}%는 살기 때문이 아니라 사고팔기 때문에 붙은 값이었습니다. 그 일부는 데이터로도 보이지 않는 몫이었습니다.</>,
           <>그래서 묻고 싶습니다. 우리가 명당이라 부르는 곳은, 살기 좋은 땅일까요, 사기 좋은 땅일까요?</>,
-          <>이제 직접 해 보세요. 두 손바닥으로 기둥을 들어 올리고, 아이패드로 여러분이 사는 동네를 골라 보세요.</>,
+          <>이제 직접 해 보세요. 손으로 집어 기둥을 끌어올리고, 아이패드로 여러분이 사는 동네를 골라 보세요.</>,
         ]} />
       </>
     ),
@@ -337,16 +337,16 @@ const EN: Record<HelpId, Text> = {
       <>
         <p>The ground is Seoul&rsquo;s real terrain. A pillar stands on every 100 m.</p>
         <p>The lower pillar is the <Live f={f}>living value</Live>, the one on top the <Buy f={f}>buying value</Buy>. Height is money.</p>
-        <p>Lift both hands, palms up, and they rise; pick a 동 and it comes apart into a tower.</p>
+        <p>Pinch with one hand and lift, and they rise; pick a 동 and it comes apart into a tower.</p>
       </>
     ),
     note: (f) => (
       <>
-        <Do>In front of the camera, open both hands, palms up, and lift them slowly. To lower, turn the palms down and press down.</Do>
+        <Do>In front of the camera, pinch with the thumb and index finger of one hand and lift slowly. To lower, keep the pinch and move down.</Do>
         <Say lines={[
           <>The ground is Seoul&rsquo;s real terrain, with a pillar on every 100 meters.</>,
-          <>Lift your palms and the pillars rise. Below, the <Live f={f}>living value</Live>; on top, the <Buy f={f}>buying value</Buy>. Height is money.</>,
-          <>It is lifting the value up out of the land with your hands. Turn the palms down and press, and it sinks back.</>,
+          <>Pinch and lift, and the pillars rise. Below, the <Live f={f}>living value</Live>; on top, the <Buy f={f}>buying value</Buy>. Height is money.</>,
+          <>It is picking the value up out of the land with your fingertips. Keep the pinch and lower it, and it sinks back.</>,
           <>Pick a 동 on the iPad, and its pillar comes apart into a tower.</>,
         ]} />
         <More title={MORE_EN}>
@@ -495,7 +495,7 @@ const EN: Record<HelpId, Text> = {
           <>Myeongdang once meant land that is good to live on. This work measured that land again, with today&rsquo;s prices in Seoul.</>,
           <>On average, {f.avgBuyShare}% of a home&rsquo;s price comes not from living but from buying and selling. Part of it cannot be seen even in the data.</>,
           <>So I want to ask: the places we call myeongdang, are they good land to live on, or good land to buy?</>,
-          <>Now, try it yourself. Lift the pillars with both palms, and pick the neighbourhood you live in on the iPad.</>,
+          <>Now, try it yourself. Pinch and lift the pillars, and pick the neighbourhood you live in on the iPad.</>,
         ]} />
       </>
     ),
@@ -506,13 +506,12 @@ const textOf = (id: HelpId, lang: Lang): Text => (lang === "en" ? EN[id] : HELP.
 
 export const helpNumber = (id: HelpId) => HELP.findIndex((h) => h.id === id); // 0 is the title
 
-// The round on/off button: a red "?" when on; off, a dark grey "?" crossed by "/"
+// The round on/off button: a red "?" when on, a grey "?" when off
 export function HelpToggle({ on, onToggle, className }: { on: boolean; onToggle: () => void; className?: string }) {
   return (
     <button className={`${className ?? ""} ${styles.toggle}`} onClick={onToggle} aria-label={on ? "설명 모드 끄기" : "설명 모드 켜기"}>
       <svg viewBox="0 0 24 24" width="26" height="26">
         <text x="12" y="18" textAnchor="middle" fontSize="19" fontWeight="700" fill={on ? "#ff4a3d" : "#5f636a"}>?</text>
-        {!on && <line x1="5" y1="20" x2="19" y2="4" stroke="#8a8d93" strokeWidth="2" strokeLinecap="round" />}
       </svg>
     </button>
   );

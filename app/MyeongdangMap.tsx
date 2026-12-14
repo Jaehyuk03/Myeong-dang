@@ -600,8 +600,8 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
 
 
   // Hand recognition, the same in every view (Seoul, New York, London): a button and, when on, the camera bottom right.
-  // Camera preview, mirrored like a mirror: the palm centres and, between them, a band that thickens as the
-  // hands open: 청 (살기) and gold (사기) in the picked 동's (or the city's average) proportion.
+  // Camera preview, mirrored like a mirror: the palm centres, a ring where a pinch holds, and on the left a bar as high as
+  // the pillars: 청 (살기) below and gold (사기) above, in the picked 동's (or the city's average) proportion.
   // The colour theme: the one setting left on the iPad, folded away bottom left
   const [paletteOpen, setPaletteOpen] = useState(false);
   const paletteList = paletteOpen && (
@@ -660,24 +660,20 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
           <div className={styles.mirror}>
             <video ref={hands.video} muted playsInline />
             <svg viewBox="0 0 1 1" preserveAspectRatio="none">
-              {hands.view.palms.length === 2 && (() => {
-                const [a, b] = hands.view.palms;
-                const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-                let ux = (b.y - a.y) / len, uy = -(b.x - a.x) / len; // across the band, pointing up
-                if (uy > 0) { ux = -ux; uy = -uy; }
-                const t = 0.008 + hands.view.spread * 0.16, tb = t * liveShare, tg = t - tb;
-                const band = (off: number, width: number, color: string, glow: number) => (
-                  <line x1={a.x + ux * off} y1={a.y + uy * off} x2={b.x + ux * off} y2={b.y + uy * off}
-                    stroke={color} strokeWidth={width} strokeOpacity={glow} />
-                );
-                return <>{band(-(t - tb) / 2, tb, palette.blue, 0.85)}{band((t - tg) / 2, tg, palette.buy, 0.8)}</>;
+              {(() => {
+                const h = 0.86 * hands.view.spread, hb = h * liveShare; // the bar: 0.95 at the bottom, up to 0.09
+                return <>
+                  <rect x={0.03} y={0.95 - hb} width={0.04} height={hb} fill={palette.blue} fillOpacity={0.85} />
+                  <rect x={0.03} y={0.95 - h} width={0.04} height={h - hb} fill={palette.buy} fillOpacity={0.85} />
+                </>;
               })()}
-              {hands.view.palms.map((p, k) => <circle key={k} cx={p.x} cy={p.y} r={0.025} fill={palette.live} />)}
+              {hands.view.palms.map((p, k) => <circle key={k} cx={p.x} cy={p.y} r={0.02} fill={palette.live} fillOpacity={hands.view.pinching[k] ? 1 : 0.5} />)}
+              {hands.view.grip && <circle cx={hands.view.grip.x} cy={hands.view.grip.y} r={0.05} fill="none" stroke={palette.buy} strokeWidth={0.012} />}
             </svg>
           </div>
           <p>{HAND_STATUS[hands.status]} {hands.view.mode && `${hands.view.mode} · `}손 {hands.view.palms.length}개 · 높이 {Math.round(hands.view.spread * 100)}</p>
           <p className={styles.handsHow}>
-            두 손을 펴고 손바닥을 위로 한 채 들어 올리면 기둥이 솟아요. 손바닥을 아래로 뒤집어 내리면 내려가요.
+            한 손의 엄지와 검지로 집은 채 끌어올리면 기둥이 솟고, 내리면 내려가요. 손을 떼면 그 높이에 멈춰요.
             {" "}여러 번 나눠 올려도 돼요. 그 밖의 손 모양에는 반응하지 않아요.
           </p>
           <select value={cameraId} onChange={(e) => { setCameraId(e.target.value); localStorage.setItem("myeongdang-camera", e.target.value); }}>

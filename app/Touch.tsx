@@ -471,7 +471,7 @@ export function TouchPanel({ title, top, areas, model, palette, picked, route, s
   palette: Palette;
   picked: number | null;
   route: Route | null;
-  spread: number; // the pillars: the slider at the bottom, or two open hands in front of the camera
+  spread: number; // the pillars: the slider at the bottom, or a pinch lifted in front of the camera
   onSpread: (spread: number) => void;
   hands?: React.ReactNode; // the ✋ button (hand tracking), at the end of the slider
   onPick: (area: number | null) => void;
@@ -505,12 +505,12 @@ export function TouchPanel({ title, top, areas, model, palette, picked, route, s
             <><b>톡</b> 동네 하나 · <b>쓱 긋기</b> 지나간 동네 모두 · <b>두 손가락</b> 돌리기 · 기울이기 · 오므려 크기 · <b>세 손가락</b> 옮기기</>
           )}
         </p>
-        {/* The pillars: anyone can slide them up and down (or lift both palms up in front of the camera, and press them down to lower) */}
+        {/* The pillars: anyone can slide them up and down (or pinch with one hand in front of the camera and lift) */}
         <div className={styles.touchSpread}>
           {marks?.spread}<b>{en ? "Pillars" : "기둥"}</b>
           <input type="range" min={0} max={1} step={0.01} value={spread} onChange={(e) => onSpread(+e.target.value)} aria-label={en ? "Pillars" : "기둥"}
             style={{ accentColor: palette.buy, ["--fill" as string]: `${spread * 100}%`, ["--tone" as string]: palette.buy }} />
-          <span>{en ? "or lift both palms up, press down to lower" : "또는 두 손바닥을 위로 들어 올려요 · 뒤집어 내리면 내려가요"}</span>
+          <span>{en ? "or pinch with one hand and lift, lower to sink" : "또는 한 손으로 집어서 끌어올려요 · 내리면 내려가요"}</span>
           {hands}
         </div>
         {link}
