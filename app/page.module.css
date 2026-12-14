@@ -1011,6 +1011,7 @@
 
 /* The city switcher: names in a row that follows the finger, the chosen one sharp in the middle (CityPicker.tsx) */
 .cityPicker {
+  position: relative;
   display: grid;
   grid-template-columns: auto 260px auto;
   align-items: center;
@@ -1064,8 +1065,67 @@
   transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), filter 0.5s, opacity 0.5s;
 }
 
+/* The list of every city, opened by tapping the chosen name or the line under it */
+.cityCaret {
+  display: inline-block;
+  margin-left: 2px;
+  transition: transform 0.2s;
+}
+
+.cityCaret[data-open] {
+  transform: rotate(180deg);
+}
+
+.cityList {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  z-index: 20;
+  display: grid;
+  gap: 2px;
+  width: 280px;
+  margin-left: -140px;
+  padding: 8px;
+  border-radius: 18px;
+  background: rgba(10, 12, 16, 0.82);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  animation: lineIn 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.cityList button {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cityList button b {
+  font-size: 22px;
+  font-weight: 650;
+}
+
+.cityList button small {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  opacity: 0.6;
+}
+
+.cityList button[aria-current="true"] {
+  background: rgba(255, 255, 255, 0.14);
+}
+
 /* The line about the city: blurs out, then blurs in, like the text under a dish */
 .cityLine {
+  cursor: pointer;
   grid-column: 1 / -1;
   margin: -14px 0 0;
   text-align: center;

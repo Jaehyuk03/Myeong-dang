@@ -6,13 +6,23 @@ import styles from "./page.module.css";
 // The city switcher on the iPad, like a carousel of dishes: the city names stand in a straight row that follows
 // the finger. The chosen one big and sharp in the middle; the neighbours smaller, dimmer and blurred, as if behind it.
 // Under it a line about the city that blurs out and blurs back in when the city changes.
-// Swipe across it, tap a neighbour, or tap an arrow.
+// Swipe across it, tap a neighbour, or tap an arrow. Tap the chosen name (or the line under it) for a list of
+// every city, and pick one there.
 const STEP = 120; // px of finger travel from one city to the next
 const GAP = 110; // px between two city names in the row
 
 export function CityPicker<T extends string>({ cities, value, onChange }: { cities: [T, string, string][]; value: T; onChange: (c: T) => void }) {
   const n = cities.length, at = Math.max(0, cities.findIndex(([c]) => c === value));
   const go = (step: number) => onChange(cities[(at + step + n) % n][0]);
+  const [listOpen, setListOpen] = useState(false);
+  const pickerRef = useRef<HTMLDivElement>(null);
+  // A tap anywhere else closes the list
+  useEffect(() => {
+    if (!listOpen) return;
+    const away = (e: PointerEvent) => { if (!pickerRef.current?.contains(e.target as Node)) setListOpen(false); };
+    window.addEventListener("pointerdown", away);
+    return () => window.removeEventListener("pointerdown", away);
+  }, [listOpen]);
 
   // The finger: how far it has dragged the wheel (px), and whether it moved enough not to count as a tap
   const [drag, setDrag] = useState(0);
@@ -50,7 +60,7 @@ export function CityPicker<T extends string>({ cities, value, onChange }: { citi
   const was = useRef(new Map<T, number>());
   const dragging = !!finger.current?.moved;
   return (
-    <div className={styles.cityPicker}>
+    <div className={styles.cityPicker} ref={pickerRef}>
       <button className={styles.cityArrow} onClick={() => go(-1)} aria-label="이전 도시">‹</button>
       <div className={styles.cityWheel} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
         {cities.map(([c, label], k) => {
@@ -69,14 +79,27 @@ export function CityPicker<T extends string>({ cities, value, onChange }: { citi
                 opacity: far > 1.4 ? 0 : 1 - 0.6 * Math.min(1, far),
                 transition: jump || dragging ? "none" : undefined,
               }}
-              onClick={() => { if (!finger.current?.moved && o) go(o); }}>
+              aria-expanded={o === 0 ? listOpen : undefined}
+              onClick={() => { if (finger.current?.moved) return; if (o) go(o); else setListOpen(!listOpen); }}>
               {label}
             </button>
           );
         })}
       </div>
       <button className={styles.cityArrow} onClick={() => go(1)} aria-label="다음 도시">›</button>
-      <p className={styles.cityLine} data-leaving={line.leaving || undefined} key={line.key}>{shownLine}</p>
+      <p className={styles.cityLine} data-leaving={line.leaving || undefined} key={line.key} onClick={() => setListOpen(!listOpen)}>
+        {shownLine} <span className={styles.cityCaret} data-open={listOpen || undefined}>▾</span>
+      </p>
+      {listOpen && (
+        <div className={styles.cityList}>
+          {cities.map(([c, label, about]) => (
+            <button key={c} aria-current={c === value} onClick={() => { onChange(c); setListOpen(false); }}>
+              <b>{label}</b>
+              <small>{about}</small>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
