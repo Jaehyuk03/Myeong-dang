@@ -87,8 +87,9 @@ const FEATURES: Feature[] = [
 // On the screen and the iPad, MyeongdangMap hands in the shared spread, pick and city (so they follow the relay and the hands).
 type Shared<T> = React.Dispatch<React.SetStateAction<T>>;
 // The screen of the show: the left wall, 1920 × 602. The map keeps that shape, as large as the window allows, black around it.
+// It sits at the top of the window, not in the middle: the wall ends at the floor, and what is below it falls on the floor.
 export const SCREEN_FRAME: React.CSSProperties = {
-  position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)",
+  position: "absolute", left: "50%", top: 0, transform: "translateX(-50%)",
   width: "min(100vw, calc(100vh * 1920 / 602))", height: "auto", aspectRatio: "1920 / 602",
 };
 

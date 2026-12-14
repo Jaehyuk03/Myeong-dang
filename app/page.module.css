@@ -1267,3 +1267,16 @@
   font-size: 11px;
   opacity: 0.7;
 }
+
+/* The screen's frame sits at the top of the window (SCREEN_FRAME): the legend and the link sit at its bottom, not the window's */
+.onScreen .legend {
+  top: calc(min(100vh, 100vw * 602 / 1920) - 16px);
+  bottom: auto;
+  transform: translate(-50%, -100%);
+}
+
+.onScreen .link {
+  top: calc(min(100vh, 100vw * 602 / 1920) - 12px);
+  bottom: auto;
+  transform: translateY(-100%);
+}
