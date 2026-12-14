@@ -10,7 +10,7 @@ import styles from "./help.module.css";
 //   iPad:   tap a number → the presenter's note opens on the iPad
 //   screen: the same item opens as a short card on the left, and the view moves to what it is about
 // Both devices share which item is open (MyeongdangMap.tsx, useShared "helpOpen").
-// The texts are here, in the order of the talk, about 8 minutes in all; the last one is the message. Numbers in them come from the model, live (Facts).
+// The texts are here, in the order of the talk, about 5 minutes in all; the last one is the message. Numbers in them come from the model, live (Facts).
 // A note: how long, what to do on the iPad, what to say; the rest is folded under "질문이 나오면" for questions.
 
 export type HelpId = "name" | "words" | "object" | "how" | "method" | "twin" | "other" | "blank" | "coactivity" | "message";
@@ -55,7 +55,7 @@ export const HELP: Item[] = [
   {
     id: "name",
     title: "명당",
-    time: "30초",
+    time: "20초",
     card: () => (
       <>
         <p>서울의 집값을 살기 값과 사기 값으로 나누어 보는 3D 지도</p>
@@ -65,9 +65,8 @@ export const HELP: Item[] = [
       <>
         <Do>스크린 가운데에 제목이 떠요. 기둥은 다 솟아 있어요. 말한 뒤 1번으로.</Do>
         <Say lines={[
-          <>제 작품의 이름은 명당, 밝을 명에 집 당입니다.</>,
-          <>풍수지리에서 명당은 산이 바람을 막아 주고 물이 앞을 흐르는, 살기 좋은 땅을 말합니다.</>,
-          <>오늘 서울에서 명당이라 불리는 곳은 집값이 가장 비싼 동네입니다. 이 작품은 그 값을 살기 좋아서 붙은 값과 사고팔아서 붙은 값으로 나누어, 서울을 다시 그립니다.</>,
+          <>제 작품의 이름은 명당입니다. 풍수에서 명당은 산이 바람을 막고 물이 앞을 흐르는, 살기 좋은 땅입니다.</>,
+          <>그런데 오늘 서울에서 명당이라 불리는 곳은 집값이 가장 비싼 동네입니다. 이 작품은 그 값을 둘로 나눠 서울을 다시 그립니다.</>,
         ]} />
       </>
     ),
@@ -75,7 +74,7 @@ export const HELP: Item[] = [
   {
     id: "words",
     title: "살기 값 · 사기 값",
-    time: "1분",
+    time: "40초",
     card: (f) => (
       <>
         <p className={styles.big}>실거래가 = <Live f={f}>살기 값</Live> + <Buy f={f}>사기 값</Buy></p>
@@ -88,8 +87,7 @@ export const HELP: Item[] = [
       <>
         <Do>아무 동도 고르지 않은 채로. 스크린 위 공식 줄이 커져요.</Do>
         <Say lines={[
-          <>명당은 원래 살기 좋은 땅을 뜻했습니다. 그런데 지금 우리가 명당이라 부르는 곳은, 집값이 비싼 곳입니다.</>,
-          <>그래서 집값 하나를 둘로 나눠 봤습니다. 그 땅에 살기 좋아서 내는 <Live f={f}>살기 값</Live>, 사고팔기 때문에 붙는 <Buy f={f}>사기 값</Buy>입니다.</>,
+          <>집값 하나를 둘로 나눴습니다. 그 땅에 살기 좋아서 내는 <Live f={f}>살기 값</Live>, 사고팔기 때문에 붙는 <Buy f={f}>사기 값</Buy>입니다.</>,
           <>{f.name}으로 보면 {f.actual} 가운데 {f.buyShare}%가 사기 값입니다.</>,
         ]} />
         <More title={MORE}>
@@ -105,22 +103,20 @@ export const HELP: Item[] = [
   {
     id: "object",
     title: "스크린과 3D 오브젝트",
-    time: "1분",
+    time: "30초",
     card: (f) => (
       <>
         <p>바닥은 서울의 실제 지형. 100m마다 기둥이 하나씩 서요.</p>
         <p>아래 기둥은 <Live f={f}>살기 값</Live>, 그 위는 <Buy f={f}>사기 값</Buy>. 높이가 곧 돈이에요.</p>
-        <p>한 손으로 집어서 끌어올리면 땅에서 솟고, 동을 고르면 탑으로 분해돼요.</p>
+        <p>동을 고르면 그 기둥이 탑으로 분해돼요.</p>
       </>
     ),
     note: (f) => (
       <>
-        <Do>카메라 앞에서 한 손의 엄지와 검지로 집은 채 천천히 끌어올려요. 내릴 땐 집은 채 내려요.</Do>
+        <Do>기둥은 다 솟아 있어요. 서울 전체를 가리키며.</Do>
         <Say lines={[
           <>바닥은 서울의 실제 지형이고, 100m마다 기둥이 하나씩 섭니다.</>,
-          <>손으로 집어 끌어올리면 기둥이 솟습니다. 아래가 <Live f={f}>살기 값</Live>, 위에 얹힌 것이 <Buy f={f}>사기 값</Buy>. 높이가 곧 돈입니다.</>,
-          <>땅에 묻혀 있던 값을 손끝으로 집어 끌어올리는 동작입니다. 집은 채 내리면 다시 땅으로 내려갑니다.</>,
-          <>아이패드로 동을 고르면, 그 자리의 기둥이 조각으로 나뉘어 탑이 됩니다.</>,
+          <>아래는 <Live f={f}>살기 값</Live>, 위에 얹힌 것은 <Buy f={f}>사기 값</Buy>. 높이가 곧 돈입니다. 동을 고르면 그 기둥이 조각으로 나뉘어 탑이 됩니다.</>,
         ]} />
         <More title={MORE}>
           <ul>
@@ -136,7 +132,7 @@ export const HELP: Item[] = [
   {
     id: "how",
     title: "만지는 법",
-    time: "40초",
+    time: "30초",
     card: () => (
       <>
         <p><b>손</b> · 카메라 앞에서 엄지와 검지로 집어 끌어올리면 기둥이 솟고, 집은 채 내리면 내려가요.</p>
@@ -148,10 +144,8 @@ export const HELP: Item[] = [
       <>
         <Do>카메라 앞에서 집어 올려 보이고, 아이패드로 동 하나를 톡, 한 줄을 쓱 그어 보여요.</Do>
         <Say lines={[
-          <>이 작품은 두 가지로 만집니다. 스크린 앞의 손, 그리고 아이패드입니다.</>,
-          <>카메라 앞에서 엄지와 검지로 집어 끌어올리면 기둥이 솟고, 집은 채 내리면 내려갑니다. 손을 떼면 그 높이에 멈춥니다.</>,
-          <>아이패드에서 동을 톡 누르면 그 동이 탑이 되고, 손가락으로 쓱 그으면 지나간 동이 모두 탑이 되면서 단면도가 나옵니다.</>,
-          <>두 손가락으로 돌리고 기울이고 크기를 바꾸고, 세 손가락으로 옮깁니다. 아이패드 지도를 움직이면 스크린의 지도도 같이 움직입니다.</>,
+          <>카메라 앞에서 엄지와 검지로 집어 끌어올리면 기둥이 솟고, 집은 채 내리면 내려갑니다.</>,
+          <>아이패드에서는 톡 누르면 동 하나, 쓱 그으면 지나간 동이 모두 탑이 됩니다. 아이패드 지도를 움직이면 스크린도 같이 움직입니다.</>,
         ]} />
         <More title={MORE}>
           <ul>
@@ -166,7 +160,7 @@ export const HELP: Item[] = [
   {
     id: "method",
     title: "어떻게 계산했나",
-    time: "1분 30초",
+    time: "50초",
     card: (f) => (
       <>
         <p><b>① 풍수를 숫자로</b> · 지형에서 다섯 기준을 0~1점으로: 간룡, 장풍, 득수, 정혈, 좌향</p>
@@ -179,9 +173,8 @@ export const HELP: Item[] = [
       <>
         <Do>압구정동이 자동으로 골라져 탑이 서요. 탑을 가리키며.</Do>
         <Say lines={[
-          <>먼저 풍수를 숫자로 바꿨습니다. 지형 높이로 다섯 가지를 0에서 1점으로 매겼습니다. 뒤에 산줄기가 있는지, 산이 둘러싸는지, 앞에 물이 있는지, 땅이 완만한지, 남쪽을 보는지.</>,
-          <>그리고 실제 거래 {f.deals.toLocaleString()}건에 헤도닉 가격 모델을 썼습니다. 집값을 그 집이 가진 조건마다의 값으로 나누는 경제학 방법입니다.</>,
-          <><Live f={f}>살기 값</Live>은, 이 동의 땅은 그대로 두고 일자리·역세권·학군만 서울의 평범한 동 수준으로 낮춘 값입니다. <Buy f={f}>사기 값</Buy>은 실거래가에서 살기 값을 뺀 나머지입니다.</>,
+          <>먼저 지형으로 풍수 다섯 기준을 숫자로 바꾸고, 실제 거래 {f.deals.toLocaleString()}건에 헤도닉 가격 모델을 써서 집값을 조건별 몫으로 나눴습니다.</>,
+          <><Live f={f}>살기 값</Live>은 땅은 그대로 두고 일자리·역세권·학군만 평범한 동 수준으로 낮춘 값, <Buy f={f}>사기 값</Buy>은 그 나머지입니다.</>,
         ]} />
         <p className={styles.example}>{f.name}: {f.actual} = 살기 {f.live} + 사기 {f.buy}</p>
         <More title={MORE}>
@@ -198,7 +191,7 @@ export const HELP: Item[] = [
   {
     id: "twin",
     title: "쌍둥이 동",
-    time: "40초",
+    time: "25초",
     card: (f) => f.twin ? (
       <>
         <p>{f.name}의 <Live f={f}>살기 값 {f.live}</Live>로 실제로 살 수 있는 동네</p>
@@ -227,7 +220,7 @@ export const HELP: Item[] = [
   {
     id: "other",
     title: "보이지 않는 몫",
-    time: "2분",
+    time: "50초",
     card: (f) => (
       <>
         <p>모든 조건을 재고도 남는 값. 채우지 못해 선으로만 그렸어요.</p>
@@ -239,14 +232,9 @@ export const HELP: Item[] = [
       <>
         <Do>탑 맨 위, 선으로만 그려진 조각을 가리키며.</Do>
         <Say lines={[
-          <>탑 맨 위에 선으로만 그려진 조각이 있습니다. 보이지 않는 몫입니다. 땅과 삶의 조건, 일자리와 역, 학군까지 모두 재고도 남는 값입니다. {f.name}에서는 {f.other}, 집값의 {f.otherShare}%입니다.</>,
-          <>이 모델은 거래 가격 차이의 {f.r2}%만 설명합니다. 데이터에는 보이지 않는 이유들이 있기 때문입니다. 이런 것들입니다.</>,
-          <><b>재건축 기대.</b> 지금 집이 아니라 앞으로 지어질 집의 값이라, 오늘의 조건에는 보이지 않습니다.</>,
-          <><b>주소의 이름값.</b> 같은 조건이어도 이름난 동네라는 것 자체가 값을 냅니다. 이름은 지형에 없습니다.</>,
-          <><b>단지와 브랜드.</b> 같은 동 안에서도 단지마다 값이 다릅니다. 모델은 동 단위로만 봐서 이 차이를 보지 못합니다.</>,
-          <><b>투자 수요와 희소성.</b> 살 사람이 아니라 사고팔 사람이 매기는 값입니다. 오를 거라는 믿음은 숫자로 재기 어렵습니다.</>,
-          <>그래서 이 조각은 채우지 않고 선으로만 그렸습니다. 계산하려 했지만 채우지 못한 값입니다.</>,
-          <>옛 명당은 눈에 보이지 않는 기가 정했습니다. 오늘의 명당은, 이 보이지 않는 몫이 정하고 있는지도 모릅니다.</>,
+          <>탑 맨 위, 선으로만 그린 조각이 보이지 않는 몫입니다. 모든 조건을 재고도 남는 값으로, {f.name}에서는 {f.other}, 집값의 {f.otherShare}%입니다.</>,
+          <>모델은 가격 차이의 {f.r2}%만 설명합니다. 재건축 기대, 주소의 이름값, 단지와 브랜드, 투자 수요처럼 데이터에 보이지 않는 이유들이라, 채우지 못하고 선으로만 그렸습니다.</>,
+          <>옛 명당은 보이지 않는 기가 정했습니다. 오늘의 명당은 이 보이지 않는 몫이 정하고 있는지도 모릅니다.</>,
         ]} />
         <More title={MORE}>
           <ul>
@@ -263,7 +251,7 @@ export const HELP: Item[] = [
   {
     id: "blank",
     title: "선택 안 되는 곳",
-    time: "15초",
+    time: "10초",
     card: () => (
       <>
         <p>기둥이 없는 곳, 아이패드에서 어둡게 보이는 곳은 고를 수 없어요.</p>
@@ -288,7 +276,7 @@ export const HELP: Item[] = [
   {
     id: "coactivity",
     title: "COACTIVITY",
-    time: "40초",
+    time: "30초",
     card: () => (
       <>
         <p>한 사람은 손으로 기둥을 끌어올리고, 다른 사람은 아이패드로 동네를 고릅니다.</p>
@@ -299,10 +287,8 @@ export const HELP: Item[] = [
       <>
         <Do>스크린 가운데에 COACTIVITY가 떠요. 말한 뒤 9번으로.</Do>
         <Say lines={[
-          <>이 수업의 주제는 COACTIVITY, 함께 하는 활동입니다.</>,
-          <>이 작품은 혼자서는 다 볼 수 없습니다. 한 사람이 스크린 앞에서 기둥을 끌어올리고, 다른 사람이 아이패드로 동네를 골라야 그 동네의 값이 탑으로 나뉩니다.</>,
-          <>작품이 보여 주는 값도 그렇습니다. 사기 값은 한 사람이 매긴 값이 아니라, 사고파는 많은 사람의 기대가 함께 쌓아 올린 값입니다.</>,
-          <>관객이 함께 기둥을 끌어올리는 동작은, 우리가 함께 집값을 끌어올려 온 모습이기도 합니다.</>,
+          <>이 수업의 주제는 COACTIVITY, 함께 하는 활동입니다. 이 작품은 한 사람이 손으로 기둥을 끌어올리고 다른 사람이 아이패드로 동네를 골라야 다 보입니다.</>,
+          <>사기 값도 그렇습니다. 한 사람이 아니라, 사고파는 많은 사람의 기대가 함께 쌓아 올린 값입니다.</>,
         ]} />
       </>
     ),
@@ -310,7 +296,7 @@ export const HELP: Item[] = [
   {
     id: "message",
     title: "명당은 어디인가",
-    time: "40초",
+    time: "30초",
     card: (f) => (
       <>
         <p className={styles.big}>우리가 명당이라 부르는 곳은<br />살기 좋은 땅일까요, 사기 좋은 땅일까요?</p>
@@ -322,8 +308,7 @@ export const HELP: Item[] = [
       <>
         <Do>서울 전체의 기둥이 다 솟아 있어요. 말한 뒤 설명 모드를 끄고, 아이패드를 관객에게 넘겨요.</Do>
         <Say lines={[
-          <>명당은 원래 살기 좋은 땅이었습니다. 이 작품은 오늘 서울의 집값으로, 그 땅의 값을 다시 재 보았습니다.</>,
-          <>서울 평균, 집값의 {f.avgBuyShare}%는 살기 때문이 아니라 사고팔기 때문에 붙은 값이었습니다. 그 일부는 데이터로도 보이지 않는 몫이었습니다.</>,
+          <>서울 평균, 집값의 {f.avgBuyShare}%는 살기 때문이 아니라 사고팔기 때문에 붙은 값이었습니다.</>,
           <>그래서 묻고 싶습니다. 우리가 명당이라 부르는 곳은, 살기 좋은 땅일까요, 사기 좋은 땅일까요?</>,
           <>이제 직접 해 보세요. 손으로 집어 기둥을 끌어올리고, 아이패드로 여러분이 사는 동네를 골라 보세요.</>,
         ]} />
@@ -336,7 +321,7 @@ export const HELP: Item[] = [
 const EN: Record<HelpId, Text> = {
   name: {
     title: "Myeongdang",
-    time: "30 s",
+    time: "20 s",
     card: () => (
       <>
         <p>A 3D map of Seoul that splits each home&rsquo;s price into living value and buying value</p>
@@ -346,16 +331,15 @@ const EN: Record<HelpId, Text> = {
       <>
         <Do>The title shows in the middle of the screen, all pillars up. Then go on to 1.</Do>
         <Say lines={[
-          <>My work is called Myeongdang, written 明堂: a bright hall.</>,
-          <>In feng shui, myeongdang is land where the mountains hold off the wind and water runs in front: land that is good to live on.</>,
-          <>In Seoul today, the places called myeongdang are the dearest neighbourhoods. This work splits their price into what living there is worth and what buying and selling adds, and draws Seoul again.</>,
+          <>My work is called Myeongdang. In feng shui, myeongdang is land where mountains hold off the wind and water runs in front: land good to live on.</>,
+          <>In Seoul today, the places called myeongdang are the dearest neighbourhoods. This work splits their price in two and draws Seoul again.</>,
         ]} />
       </>
     ),
   },
   words: {
     title: "Living value · Buying value",
-    time: "1 min",
+    time: "40 s",
     card: (f) => (
       <>
         <p className={styles.big}>Sale price = <Live f={f}>living value</Live> + <Buy f={f}>buying value</Buy></p>
@@ -368,8 +352,7 @@ const EN: Record<HelpId, Text> = {
       <>
         <Do>With no 동 picked. The formula line on the screen grows.</Do>
         <Say lines={[
-          <>Myeongdang once meant land that is good to live on. Today, what we call myeongdang is where homes are expensive.</>,
-          <>So I split one price into two: the <Live f={f}>living value</Live>, paid because the land is good to live on, and the <Buy f={f}>buying value</Buy>, added because homes are bought and sold.</>,
+          <>I split one price in two: the <Live f={f}>living value</Live>, paid because the land is good to live on, and the <Buy f={f}>buying value</Buy>, added because homes are bought and sold.</>,
           <>For {f.name}, {f.buyShare}% of {f.actual} is buying value.</>,
         ]} />
         <More title={MORE_EN}>
@@ -384,22 +367,20 @@ const EN: Record<HelpId, Text> = {
   },
   object: {
     title: "The screen and the 3D object",
-    time: "1 min",
+    time: "30 s",
     card: (f) => (
       <>
         <p>The ground is Seoul&rsquo;s real terrain. A pillar stands on every 100 m.</p>
         <p>The lower pillar is the <Live f={f}>living value</Live>, the one on top the <Buy f={f}>buying value</Buy>. Height is money.</p>
-        <p>Pinch with one hand and lift, and they rise; pick a 동 and it comes apart into a tower.</p>
+        <p>Pick a 동, and its pillar comes apart into a tower.</p>
       </>
     ),
     note: (f) => (
       <>
-        <Do>In front of the camera, pinch with the thumb and index finger of one hand and lift slowly. To lower, keep the pinch and move down.</Do>
+        <Do>All pillars are up. Point at the whole of Seoul.</Do>
         <Say lines={[
           <>The ground is Seoul&rsquo;s real terrain, with a pillar on every 100 meters.</>,
-          <>Pinch and lift, and the pillars rise. Below, the <Live f={f}>living value</Live>; on top, the <Buy f={f}>buying value</Buy>. Height is money.</>,
-          <>It is picking the value up out of the land with your fingertips. Keep the pinch and lower it, and it sinks back.</>,
-          <>Pick a 동 on the iPad, and its pillar comes apart into a tower.</>,
+          <>Below, the <Live f={f}>living value</Live>; on top, the <Buy f={f}>buying value</Buy>. Height is money. Pick a 동, and its pillar comes apart into a tower.</>,
         ]} />
         <More title={MORE_EN}>
           <ul>
@@ -414,7 +395,7 @@ const EN: Record<HelpId, Text> = {
   },
   how: {
     title: "How to use it",
-    time: "40 s",
+    time: "30 s",
     card: () => (
       <>
         <p><b>Hand</b> · In front of the camera, pinch with the thumb and index finger and lift: the pillars rise. Keep the pinch and lower: they sink.</p>
@@ -426,10 +407,8 @@ const EN: Record<HelpId, Text> = {
       <>
         <Do>Pinch and lift in front of the camera, then tap one 동 and swipe one line on the iPad.</Do>
         <Say lines={[
-          <>You touch this work in two ways: your hand in front of the screen, and the iPad.</>,
-          <>In front of the camera, pinch with the thumb and index finger and lift, and the pillars rise. Keep the pinch and lower it, and they sink. Let go, and they stay.</>,
-          <>On the iPad, tap a 동 and it becomes a tower; swipe a line, and every 동 it crosses becomes a tower, with a section drawing.</>,
-          <>Two fingers turn, tilt and size the map; three fingers move it. Move the iPad map, and the map on the screen moves with it.</>,
+          <>In front of the camera, pinch with the thumb and index finger and lift, and the pillars rise; keep the pinch and lower it, and they sink.</>,
+          <>On the iPad, tap for one 동, swipe and every 동 on the line becomes a tower. Move the iPad map, and the screen moves with it.</>,
         ]} />
         <More title={MORE_EN}>
           <ul>
@@ -443,7 +422,7 @@ const EN: Record<HelpId, Text> = {
   },
   method: {
     title: "How it is counted",
-    time: "1 min 30 s",
+    time: "50 s",
     card: (f) => (
       <>
         <p><b>① Feng shui as numbers</b> · five criteria from the terrain, each 0–1: ridge, shelter, water, site, facing</p>
@@ -456,9 +435,8 @@ const EN: Record<HelpId, Text> = {
       <>
         <Do>Apgujeong-dong is picked for you and its tower stands. Point at the tower.</Do>
         <Say lines={[
-          <>First, I turned feng shui into numbers. From the height of the terrain, five things, each from 0 to 1: a ridge behind, hills around, water in front, gentle ground, facing south.</>,
-          <>Then I used a hedonic price model on {f.deals.toLocaleString()} real sales. It is an economics method that splits a price into what each condition of the home is worth.</>,
-          <>The <Live f={f}>living value</Live> keeps this 동&rsquo;s land as it is, and lowers only jobs, subway and schools to an ordinary 동. The <Buy f={f}>buying value</Buy> is the sale price minus the living value.</>,
+          <>I turned five feng shui criteria into numbers from the terrain, and used a hedonic price model on {f.deals.toLocaleString()} real sales to split each price into what each condition adds.</>,
+          <>The <Live f={f}>living value</Live> keeps the land as it is and lowers only jobs, subway and schools to an ordinary 동; the <Buy f={f}>buying value</Buy> is the rest.</>,
         ]} />
         <p className={styles.example}>{f.name}: {f.actual} = living {f.live} + buying {f.buy}</p>
         <More title={MORE_EN}>
@@ -474,7 +452,7 @@ const EN: Record<HelpId, Text> = {
   },
   twin: {
     title: "The twin 동",
-    time: "40 s",
+    time: "25 s",
     card: (f) => f.twin ? (
       <>
         <p>With {f.name}&rsquo;s <Live f={f}>living value of {f.live}</Live>, you could really buy in</p>
@@ -502,7 +480,7 @@ const EN: Record<HelpId, Text> = {
   },
   other: {
     title: "The unseen share",
-    time: "2 min",
+    time: "50 s",
     card: (f) => (
       <>
         <p>What is left after every condition is measured. It could not be filled in, so it is drawn in lines only.</p>
@@ -514,13 +492,8 @@ const EN: Record<HelpId, Text> = {
       <>
         <Do>Point at the top of the tower, the part drawn in lines only.</Do>
         <Say lines={[
-          <>On top of the tower is a part drawn only in lines: the unseen share. It is what is left after the land, daily life, jobs, subway and schools are all measured. In {f.name}, {f.other}, {f.otherShare}% of the price.</>,
-          <>This model explains only {f.r2}% of the differences in price, because some reasons cannot be seen in the data. Reasons like these.</>,
-          <><b>Redevelopment hopes.</b> It is the value of a home still to be built, so today&rsquo;s conditions cannot show it.</>,
-          <><b>The name of the address.</b> With the same conditions, a famous name is worth something by itself. A name is not in the terrain.</>,
-          <><b>Complexes and brands.</b> Inside one 동, each complex has its own price. The model sees only whole 동, so it misses this.</>,
-          <><b>Investment demand and scarcity.</b> A price set by those who buy and sell, not by those who live. A belief that prices will rise is hard to measure.</>,
-          <>So this part is not filled in. It is drawn in lines only: a value I tried to count, and could not fill.</>,
+          <>On top of the tower, drawn only in lines, is the unseen share: what is left after every condition is measured. In {f.name}, {f.other}, {f.otherShare}% of the price.</>,
+          <>The model explains only {f.r2}% of the differences in price. Redevelopment hopes, the name of the address, complexes and brands, investment demand: reasons the data cannot see, so this part is drawn in lines, not filled.</>,
           <>An unseen energy, gi, once chose the auspicious site. Today, it may be this unseen share that chooses it.</>,
         ]} />
         <More title={MORE_EN}>
@@ -537,7 +510,7 @@ const EN: Record<HelpId, Text> = {
   },
   blank: {
     title: "Places you cannot pick",
-    time: "15 s",
+    time: "10 s",
     card: () => (
       <>
         <p>Where there are no pillars, and what is dark on the iPad, cannot be picked.</p>
@@ -561,7 +534,7 @@ const EN: Record<HelpId, Text> = {
   },
   coactivity: {
     title: "COACTIVITY",
-    time: "40 s",
+    time: "30 s",
     card: () => (
       <>
         <p>One person lifts the pillars by hand; another picks a neighbourhood on the iPad.</p>
@@ -572,17 +545,15 @@ const EN: Record<HelpId, Text> = {
       <>
         <Do>COACTIVITY shows in the middle of the screen. Then go on to 9.</Do>
         <Say lines={[
-          <>The theme of this class is COACTIVITY: acting together.</>,
-          <>This work cannot be seen in full alone. One person lifts the pillars in front of the screen, another picks a neighbourhood on the iPad, and only then does its price come apart into a tower.</>,
-          <>So is the value it shows. The buying value is not set by one person; it is stacked up by the hopes of the many who buy and sell.</>,
-          <>Lifting the pillars together is also how we have pushed up home prices together.</>,
+          <>The theme of this class is COACTIVITY: acting together. This work is seen in full only when one person lifts the pillars by hand and another picks a neighbourhood on the iPad.</>,
+          <>So is the buying value: not set by one person, but stacked up by the hopes of the many who buy and sell.</>,
         ]} />
       </>
     ),
   },
   message: {
     title: "Where is myeongdang?",
-    time: "40 s",
+    time: "30 s",
     card: (f) => (
       <>
         <p className={styles.big}>The places we call myeongdang:<br />good land to live on, or good land to buy?</p>
@@ -594,8 +565,7 @@ const EN: Record<HelpId, Text> = {
       <>
         <Do>All of Seoul&rsquo;s pillars stand. Then turn the presentation mode off and hand the iPad to the audience.</Do>
         <Say lines={[
-          <>Myeongdang once meant land that is good to live on. This work measured that land again, with today&rsquo;s prices in Seoul.</>,
-          <>On average, {f.avgBuyShare}% of a home&rsquo;s price comes not from living but from buying and selling. Part of it cannot be seen even in the data.</>,
+          <>On Seoul&rsquo;s average, {f.avgBuyShare}% of a home&rsquo;s price comes not from living but from buying and selling.</>,
           <>So I want to ask: the places we call myeongdang, are they good land to live on, or good land to buy?</>,
           <>Now, try it yourself. Pinch and lift the pillars, and pick the neighbourhood you live in on the iPad.</>,
         ]} />
