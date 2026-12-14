@@ -102,10 +102,18 @@ const FINE: Record<Exclude<ColumnStyle, "dong">, { step: number; width: number; 
 };
 const PLATES = 16; // plates for the highest price, in 적층 판
 const LOW = 4.5; // world units for the highest price in the 100 m styles: low, so the ground still reads as a relief
+// In Seoul the highest price is 6.5 times the average 살기 값, so the ground-coloured part of the pillars stays low and
+// the land reads as one smooth relief. Where prices are closer together (대전, Paris: the cities given `homes`) the pillars are scaled as if the
+// highest were 6.5 times that average, so those cities read the same. Within one city every pillar is on one scale.
+const SEOUL_LIVE = 6.5;
+// A small city (Paris) is drawn larger, so its 100 m pillars would look twice as wide and tall as Seoul's: each is split
+// into 2 × 2 thinner ones, their values blended between neighbouring cells, and all made as much lower, so they read as
+// Seoul's do.
+const SEOUL_CELL = 30 / 379; // world units across one 100 m cell in Seoul
 
 const smooth = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 
-export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread, onSpread, palette, picked, onPick, groundMap, areaName, control, columns = "dense", buyLook = "solid", cells, waterBelow, rivers, route, twin, lang = "ko", pose }: {
+export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread, onSpread, palette, picked, onPick, groundMap, areaName, control, columns = "dense", buyLook = "solid", cells, homes, waterBelow, rivers, route, twin, lang = "ko", pose }: {
   terrain: Terrain;
   isWater: Uint8Array;
   cellArea: Int16Array;
@@ -123,6 +131,7 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
   columns?: ColumnStyle;
   buyLook?: BuyLook;
   cells?: { live: Float32Array; price: Float32Array } | null; // each grid cell's own 살기 값 and price (cellValues in price.ts)
+  homes?: Uint8Array | null; // pillars only on these cells, near homes that were sold (대전, Paris); mountains and parks stay bare ground
   waterBelow?: number; // for the ground's water (see Ground.tsx)
   rivers?: { mask: Uint8Array; cols: number; rows: number } | null; // more water for the ground (see Ground.tsx)
   route?: Route | null; // a line drawn on the iPad: drawn on the ground, its areas lit, the rest faded back
@@ -263,27 +272,52 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
     const brass = new THREE.Color(palette.buy).lerp(tone(peak * 0.3), 0.3);
     type Item = { x: number; z: number; base: number; h: number; lift: number; dong: number; cell: number; color: THREE.Color | null };
     const live: Item[] = [], buy: Item[] = [];
+    const meanLive = model.dongs.reduce((sum, d) => sum + d.live, 0) / Math.max(1, model.dongs.length);
+    const scaleTop = homes ? Math.max(top, SEOUL_LIVE * meanLive) : top; // 대전 and Paris (the cities given homes)
     const gap = columns === "pins" || columns === "hair" ? 0.06 : 0.12;
-    for (let r = step >> 1; r < rows; r += step) for (let c = step >> 1; c < cols; c += step) {
-      const i = r * cols + c, k = cellArea[i], d = k >= 0 ? byArea.get(k) : undefined;
-      if (!d || isWater[i]) continue;
+    // One cell's 살기 and price, or null where no pillar stands
+    const valueAt = (i: number) => {
+      const k = cellArea[i], d = k >= 0 ? byArea.get(k) : undefined;
+      if (!d || isWater[i] || (homes && !homes[i])) return null;
       const price = cell === "both" && cells?.price[i] ? cells.price[i] : d.actual;
       const own = cell !== "none" && cells ? cells.live[i] : d.live;
-      const lv = Math.min(Math.max(0, own), price); // 살기 can't be more than the price (as in price.ts)
-      const at = { x: ((c + 0.5) / cols - 0.5) * W, z: ((r + 0.5) / rows - 0.5) * D, base: Math.max(0, terrain.height[i]) * up, dong: k, cell: i };
-      const color = earth ? tone(terrain.height[i]) : null;
-      const tall = earth ? LOW : PILLAR;
-      const hl = (lv / top) * tall, hb = ((price - lv) / top) * tall;
-      if (columns === "plates") {
-        // A plate every PILLAR / PLATES, a third as thick as that: ground-coloured up to 살기, gold above
-        const every = tall / PLATES;
-        for (let n = 0; n * every < hl + hb; n++) {
-          const mine = (n + 0.5) * every <= hl;
-          (mine ? live : buy).push({ ...at, h: every * 0.35, lift: n * every, color: mine ? color : brass });
+      return { price, lv: Math.min(Math.max(0, own), price) }; // 살기 can't be more than the price (as in price.ts)
+    };
+    const split = step === 1 ? Math.max(1, Math.round(scale / SEOUL_CELL)) : 1;
+    // Blended between the four nearest cell centres (those with a pillar): fc, fr in cells, a centre at c + 0.5
+    const blend = (fc: number, fr: number) => {
+      const c0 = Math.floor(fc - 0.5), r0 = Math.floor(fr - 0.5), tx = fc - 0.5 - c0, ty = fr - 0.5 - r0;
+      let w = 0, price = 0, lv = 0, ground = 0, wg = 0;
+      for (const [dc, dr, wt] of [[0, 0, (1 - tx) * (1 - ty)], [1, 0, tx * (1 - ty)], [0, 1, (1 - tx) * ty], [1, 1, tx * ty]]) {
+        const c = c0 + dc, r = r0 + dr;
+        if (c < 0 || r < 0 || c >= cols || r >= rows) continue;
+        const i = r * cols + c, v = valueAt(i);
+        ground += Math.max(0, terrain.height[i]) * wt; wg += wt;
+        if (v) { price += v.price * wt; lv += v.lv * wt; w += wt; }
+      }
+      return w > 0 ? { price: price / w, lv: lv / w, ground: ground / wg } : null;
+    };
+    for (let r = step >> 1; r < rows; r += step) for (let c = step >> 1; c < cols; c += step) {
+      const i = r * cols + c, k = cellArea[i], v = valueAt(i);
+      if (!v) continue;
+      for (let sr = 0; sr < split; sr++) for (let sc = 0; sc < split; sc++) {
+        const fc = c + (sc + 0.5) / split, fr = r + (sr + 0.5) / split;
+        const { price, lv, ground } = split > 1 ? blend(fc, fr)! : { ...v, ground: Math.max(0, terrain.height[i]) };
+        const at = { x: (fc / cols - 0.5) * W, z: (fr / rows - 0.5) * D, base: ground * up, dong: k, cell: i };
+        const color = earth ? tone(ground) : null;
+        const tall = (earth ? LOW : PILLAR) * (split > 1 ? SEOUL_CELL / scale : 1);
+        const hl = (lv / scaleTop) * tall, hb = ((price - lv) / scaleTop) * tall;
+        if (columns === "plates") {
+          // A plate every PILLAR / PLATES, a third as thick as that: ground-coloured up to 살기, gold above
+          const every = tall / PLATES;
+          for (let n = 0; n * every < hl + hb; n++) {
+            const mine = (n + 0.5) * every <= hl;
+            (mine ? live : buy).push({ ...at, h: every * 0.35, lift: n * every, color: mine ? color : brass });
+          }
+        } else {
+          live.push({ ...at, h: hl, lift: 0, color });
+          if (hb > 0.001) buy.push({ ...at, h: hb, lift: hl + gap, color: earth ? brass : null });
         }
-      } else {
-        live.push({ ...at, h: hl, lift: 0, color });
-        if (hb > 0.001) buy.push({ ...at, h: hb, lift: hl + gap, color: earth ? brass : null });
       }
     }
     const geometry = (items: Item[]) => {
@@ -293,8 +327,8 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
       g.setAttribute("lift", new THREE.InstancedBufferAttribute(Float32Array.from(items.map((p) => p.lift)), 1));
       return g;
     };
-    return { live, buy, width: width * step * scale, liveGeo: geometry(live), buyGeo: geometry(buy) };
-  }, [columns, cols, rows, cellArea, byArea, isWater, cells, top, W, D, scale, terrain, up, palette]);
+    return { live, buy, width: (width * step * scale) / split, liveGeo: geometry(live), buyGeo: geometry(buy) };
+  }, [columns, cols, rows, cellArea, byArea, isWater, cells, homes, top, model, W, D, scale, terrain, up, palette]);
   useEffect(() => () => { fine?.liveGeo.dispose(); fine?.buyGeo.dispose(); }, [fine]);
   // For clicks: how high the pillar on each grid point reaches, fully open (0 = none)
   const pillarTop = useMemo(() => {

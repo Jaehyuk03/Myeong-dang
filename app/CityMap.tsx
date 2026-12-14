@@ -231,6 +231,19 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
     const column = (key: string) => (key in mo ? mo[key as keyof typeof mo] : fs[key as "dragon"]);
     return cellValues(model, FEATURES.map((f) => column(f.key)), cellArea, areas.length, fs.isWater);
   }, [model, fs, mo, cellArea, areas, role]);
+  // 대전 and Paris: the grid cells within 500 m of a flat that was sold. Only these get pillars, so the land where
+  // nobody lives (mountains, parks) stays smooth ground, as in Seoul, where only the 동 with sales have pillars.
+  const homes = useMemo(() => {
+    if (!city.homesOnly || !terrain) return null;
+    const { cols, rows } = terrain, mask = new Uint8Array(cols * rows), R = 5;
+    for (const d of deals) {
+      if (d.lat == null || d.lon == null) continue;
+      const { col, row } = latLonToCell(terrain, d.lat, d.lon);
+      for (let r = row - R; r <= row + R; r++) for (let c = col - R; c <= col + R; c++)
+        if (r >= 0 && c >= 0 && r < rows && c < cols && (r - row) ** 2 + (c - col) ** 2 <= R * R) mask[r * cols + c] = 1;
+    }
+    return mask;
+  }, [city, terrain, deals]);
   const rivers = useMemo(() => (terrain && fs ? { mask: fs.isWater, cols: terrain.cols, rows: terrain.rows } : null), [terrain, fs]);
 
   const mine = model?.dongs.find((d) => d.dong === pick) ?? null;
@@ -262,7 +275,7 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
           {model && (
             <Blocks terrain={terrain} isWater={fs.isWater} cellArea={cellArea} areas={areas} model={model} money={city.money}
               spread={spread} onSpread={wheelSpread} palette={palette} picked={pick} onPick={pickOne} control={control}
-              areaName={(k) => areaName[k]} columns={columns} buyLook={buyLook} cells={cells} waterBelow={city.waterBelow} rivers={rivers} route={route} lang={lang} pose={pose} />
+              areaName={(k) => areaName[k]} columns={columns} buyLook={buyLook} cells={cells} homes={homes} waterBelow={city.waterBelow} rivers={rivers} route={route} lang={lang} pose={pose} />
           )}
         </Canvas>
       ) : (

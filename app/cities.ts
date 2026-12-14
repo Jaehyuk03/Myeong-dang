@@ -22,6 +22,7 @@ export type City = {
   unit?: string; // what one price is (default: one home); 대전: an 84㎡ flat, as in Seoul
   river?: number; // a river drawn from public/data/<city>-river.json, this many metres wide (Paris: the Seine)
   savedOnly?: boolean; // only the saved files (made by a script, not by /api/city): no "실시간으로 다시 받기"
+  homesOnly?: boolean; // pillars only within 500 m of a flat that was sold (each sale has its own place), so mountains and parks stay smooth ground, as in Seoul
 };
 
 const usd = (x: number) => (x >= 1e6 ? `$${(x / 1e6).toFixed(2)}M` : `$${Math.round(x / 1000)}K`);
@@ -79,6 +80,7 @@ export const CITIES: Record<CityKey, City> = {
     sources: "국토교통부 아파트 매매 실거래가 (data.go.kr, 최근 6개월, 84㎡로 환산) · 행정동 경계 (통계청, vuski/admdongkor) · 도시철도·대전역 (OpenStreetMap) · 지형: AWS Terrarium",
     unit: "84㎡",
     savedOnly: true,
+    homesOnly: true,
   },
   paris: {
     key: "paris",
@@ -98,5 +100,6 @@ export const CITIES: Record<CityKey, City> = {
     sources: "DVF géolocalisées (data.gouv.fr, 2025년 아파트 매매 전부, 84㎡로 환산, 반년마다 갱신) · quartier 경계 (Ville de Paris) · 지하철 · RER (Île-de-France Mobilités) · 지형: AWS Terrarium",
     unit: "84㎡",
     savedOnly: true,
+    homesOnly: true,
   },
 };
