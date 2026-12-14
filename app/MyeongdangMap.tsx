@@ -559,7 +559,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
     if (helpOpen === id) { setHelpOpen(null); return; }
     setHelpOpen(id);
     setSpread(1);
-    if (id === "object" || id === "blank" || id === "message") pickOne(null);
+    if (id === "name" || id === "object" || id === "blank" || id === "message") pickOne(null);
     else if (id !== "words" && gapPick == null && model?.dongs.length) {
       pickOne(model.dongs.reduce((a, b) => (b.actual > a.actual ? b : a)).dong);
     }
@@ -613,7 +613,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
           <span>{bgm.includes(m.key) ? "♪ " : ""}{en ? m.en : m.ko}</span>
         </button>
       ))}
-      <small>{en ? "The first three together: one slow piece." : "위의 세 악기를 함께 켜면 느린 합주가 돼요."}</small>
+      <small>{en ? "The first four together: one slow piece." : "위의 네 악기를 함께 켜면 느린 합주가 돼요."}</small>
       {bgm.length > 0 && <button onClick={() => setBgm([])}><span>{en ? "All off" : "모두 끄기"}</span></button>}
     </div>
   );
@@ -708,7 +708,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
           onPose={posePhone} areaName={shownName} label={(k) => dongs[k]?.name ?? ""} money={money} link={link}
           water={terrain && fs ? { mask: fs.isWater, cols: terrain.cols, rows: terrain.rows, bounds: terrain.bounds } : null}
           marks={helpHere ? {
-            actual: dot("words"), spread: dot("object"), live: dot("method"), other: dot("other"), hint: dot("blank"), title: dot("message"),
+            actual: dot("words"), spread: dot("object"), live: dot("method"), other: dot("other"), hint: dot("blank"), title: <>{dot("name")}{dot("message")}</>,
             twin: (
               <p className={styles.small}>
                 {dot("twin")}{en ? "Twin 동" : "쌍둥이 동"}{facts?.twin ? ` · ${facts.twin.name} ${facts.twin.actual}` : en ? " · pick a 동 to see it" : " · 동을 고르면 보여요"}
@@ -777,7 +777,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
                 <Section route={route} model={m} money={money} areaName={shortName} palette={palette} big lang={lang} />
               </div>
             )}
-            <p className={`${styles.formula} ${helpHere && helpOpen === "words" ? helpStyles.focus : ""}`}
+            <p className={`${styles.formula} ${helpHere && helpOpen === "words" ? helpStyles.focus : ""} ${helpHere && helpOpen === "name" ? helpStyles.away : ""}`}
               style={en && role === "screen" ? { fontSize: "clamp(16px, 1.7vw, 34px)" } : undefined /* English runs longer */}>
               <span>{along ? (en ? `Drawn line · ${along.count} 동 average` : `그은 선 · 동 ${along.count}곳 평균`) : gapMine ? shownName(gapMine.dong) : en ? "Seoul average" : "서울 평균"} · 84㎡</span>
               {tr(lang, "실거래가")} <b>{money(actual * s)}</b> − <span style={{ color: palette.live }}>{tr(lang, "살기 값")} <b>{money(live * s)}</b>{dot("twin")}</span>
@@ -790,6 +790,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
             {dot("other", { position: "absolute", left: "63%", top: "23%" })}
             {dot("blank", { position: "absolute", left: "76%", top: "82%" })}
             {dot("message", { position: "absolute", left: "49%", top: "45%" })}
+            {dot("name", { position: "absolute", left: "49%", top: "30%" })}
             {helpHere && helpOpen && facts && <HelpCard id={helpOpen} facts={facts} lang={lang} />}
           </div>
         );
@@ -1101,7 +1102,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
         <span ref={cursorName} />
       </div>
 
-      <div className={styles.legend}>
+      <div className={`${styles.legend} ${helpHere && helpOpen === "name" ? helpStyles.away : ""}`}>
         {tab === "gap" ? (
           <>
             <em><b className={styles.water} style={{ background: palette.live }} /> {tr(lang, "살기 값")}</em>

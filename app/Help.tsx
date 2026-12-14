@@ -13,7 +13,7 @@ import styles from "./help.module.css";
 // The texts are here, in the order of the talk, about 6 and a half minutes in all; the last one is the message. Numbers in them come from the model, live (Facts).
 // A note: how long, what to do on the iPad, what to say; the rest is folded under "질문이 나오면" for questions.
 
-export type HelpId = "words" | "object" | "method" | "twin" | "other" | "blank" | "message";
+export type HelpId = "name" | "words" | "object" | "method" | "twin" | "other" | "blank" | "message";
 
 // The live numbers the texts use: the shown 동 (or Seoul's average when none is picked)
 export type Facts = {
@@ -52,6 +52,26 @@ const MORE = "질문이 나오면";
 const MORE_EN = "If asked";
 
 export const HELP: Item[] = [
+  {
+    id: "name",
+    title: "명당",
+    time: "30초",
+    card: () => (
+      <>
+        <p>서울의 집값을 살기 값과 사기 값으로 나누어 보는 3D 지도</p>
+      </>
+    ),
+    note: () => (
+      <>
+        <Do>스크린 가운데에 제목이 떠요. 기둥은 다 솟아 있어요. 말한 뒤 1번으로.</Do>
+        <Say lines={[
+          <>제 작품의 이름은 명당, 밝을 명에 집 당입니다.</>,
+          <>풍수지리에서 명당은 산이 바람을 막아 주고 물이 앞을 흐르는, 살기 좋은 땅을 말합니다.</>,
+          <>오늘 서울에서 명당이라 불리는 곳은 집값이 가장 비싼 동네입니다. 이 작품은 그 값을 살기 좋아서 붙은 값과 사고팔아서 붙은 값으로 나누어, 서울을 다시 그립니다.</>,
+        ]} />
+      </>
+    ),
+  },
   {
     id: "words",
     title: "살기 값 · 사기 값",
@@ -262,6 +282,25 @@ export const HELP: Item[] = [
 
 // The same seven in English (the "EN/한" button). Facts come in English then (money as ₩, "Seoul average").
 const EN: Record<HelpId, Text> = {
+  name: {
+    title: "Myeongdang",
+    time: "30 s",
+    card: () => (
+      <>
+        <p>A 3D map of Seoul that splits each home&rsquo;s price into living value and buying value</p>
+      </>
+    ),
+    note: () => (
+      <>
+        <Do>The title shows in the middle of the screen, all pillars up. Then go on to 1.</Do>
+        <Say lines={[
+          <>My work is called Myeongdang, written 明堂: a bright hall.</>,
+          <>In feng shui, myeongdang is land where the mountains hold off the wind and water runs in front: land that is good to live on.</>,
+          <>In Seoul today, the places called myeongdang are the dearest neighbourhoods. This work splits their price into what living there is worth and what buying and selling adds, and draws Seoul again.</>,
+        ]} />
+      </>
+    ),
+  },
   words: {
     title: "Living value · Buying value",
     time: "1 min",
@@ -465,7 +504,7 @@ const EN: Record<HelpId, Text> = {
 
 const textOf = (id: HelpId, lang: Lang): Text => (lang === "en" ? EN[id] : HELP.find((h) => h.id === id)!);
 
-export const helpNumber = (id: HelpId) => HELP.findIndex((h) => h.id === id) + 1;
+export const helpNumber = (id: HelpId) => HELP.findIndex((h) => h.id === id); // 0 is the title
 
 // The round on/off button: a red "?" when on; off, a dark grey "?" crossed by "/"
 export function HelpToggle({ on, onToggle, className }: { on: boolean; onToggle: () => void; className?: string }) {
@@ -507,9 +546,17 @@ export function HelpNote({ id, facts, onClose, lang = "ko" }: { id: HelpId; fact
   );
 }
 
-// The screen: the short card for the open item, on the left, clear of the map in the middle
+// The screen: the short card for the open item, on the left, clear of the map in the middle.
+// 0, the title, is a cover instead: the name in the middle of the screen, the city standing behind it.
 export function HelpCard({ id, facts, lang = "ko" }: { id: HelpId; facts: Facts; lang?: Lang }) {
   const item = textOf(id, lang);
+  if (id === "name") return (
+    <div className={styles.cover} key={id}>
+      <p className={styles.han} style={{ color: facts.palette.buy }}>明堂 :</p>
+      <p className={styles.latin} style={{ color: facts.palette.buy }}>MYEONGDANG</p>
+      <div style={{ color: facts.palette.ink }}>{item.card(facts)}</div>
+    </div>
+  );
   return (
     <aside className={`${styles.card} ${id === "message" ? styles.message : ""}`} key={id}>
       <h2><span className={styles.no}>?</span>{item.title}</h2>

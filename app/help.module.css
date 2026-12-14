@@ -201,3 +201,48 @@
   font-size: clamp(15px, 1.3vw, 28px);
   animation: none;
 }
+
+/* 0, the title: a cover in the middle of the screen, no box, so the city stands behind it */
+.cover {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  text-shadow: 0 0 24px rgba(0, 0, 0, 0.9), 0 0 6px rgba(0, 0, 0, 0.8);
+  animation: rise 0.8s ease-out;
+}
+
+.cover p {
+  margin: 0;
+}
+
+.han {
+  font-size: clamp(60px, 11vh, 140px);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: 0.04em;
+}
+
+.latin {
+  font-size: clamp(40px, 7.5vh, 96px);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.1;
+}
+
+.cover div {
+  margin-top: 0.8em;
+  font-size: clamp(14px, 2.4vh, 28px);
+  letter-spacing: 0.08em;
+}
+
+@keyframes rise {
+  from { transform: translateY(12px); opacity: 0; }
+}
+
+/* What steps aside while the cover is up: the sums line, the legend */
+.away {
+  opacity: 0;
+  transition: opacity 0.4s;
+}

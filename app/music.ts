@@ -3,18 +3,19 @@
 import type * as ToneLib from "tone";
 
 // Background music, made live with Tone.js (the ♪ button). Any of the four can be on at once:
-//   대금, 가야금, 장구  three parts of one very slow piece, on one clock, so together they are a small ensemble:
-//                     대금 sings the tune, 가야금 answers it under each phrase, 장구 keeps the beat.
-//                     Each alone still makes sense: the tune, its answers, or the beat.
+//   대금, 해금,        four parts of one very slow piece, on one clock, so together they are a small ensemble:
+//   가야금, 장구       대금 sings the tune, 해금 draws a second, slower line under it, 가야금 answers each phrase,
+//                     장구 keeps the beat. Each alone still makes sense.
 //   산사 · 풍경        a mountain temple, on its own time: wind, the small bell under the eaves (풍경), and now and
 //                     then a great bell (범종) far away, with the slow beat of its two close tones (맥놀이).
 // All of it on the same five notes as the interaction sounds (sound.ts: E F# A B C#, 평조 on E), so nothing clashes.
 // Only the screen (and the laptop alone) plays it; the choice is shared, so the iPad can pick it.
 
-export type Layer = "daegeum" | "gayageum" | "janggu" | "temple";
+export type Layer = "daegeum" | "haegeum" | "gayageum" | "janggu" | "temple";
 type Part = Exclude<Layer, "temple">;
 export const LAYERS: { key: Layer; ko: string; en: string }[] = [
   { key: "daegeum", ko: "대금 · 가락", en: "Daegeum · the tune" },
+  { key: "haegeum", ko: "해금 · 둘째 가락", en: "Haegeum · the second line" },
   { key: "gayageum", ko: "가야금 · 받는 소리", en: "Gayageum · the answer" },
   { key: "janggu", ko: "장구 · 장단", en: "Janggu · the beat" },
   { key: "temple", ko: "산사 · 풍경", en: "Temple · wind bell" },
@@ -52,6 +53,18 @@ const TUNE: [number, number, number, string][] = [
   [6, 0, 2, "A4"], [6, 2, 2, "F#4"], [6, 4, 2, "A4"],
   [7, 0, 5, "E4"],
 ];
+// 해금's line: longer notes under the tune (a fourth or a sixth below it, moving against it), meeting it on E at
+// the end. Same shape: [bar, beat, how many beats, note].
+const SECOND: [number, number, number, string][] = [
+  [0, 0, 3, "B3"], [0, 3, 3, "C#4"],
+  [1, 0, 6, "E4"],
+  [2, 0, 3, "E4"], [2, 3, 3, "F#4"],
+  [3, 0, 3, "E4"], [3, 3, 3, "C#4"],
+  [4, 0, 6, "E4"],
+  [5, 0, 3, "A4"], [5, 3, 3, "F#4"],
+  [6, 0, 3, "E4"], [6, 3, 3, "C#4"],
+  [7, 0, 5, "E4"],
+];
 // 가야금: a low string on each bar's first beat (LOW), then on beat 4 the tune's note of that bar an octave lower,
 // answered half a beat later by the next note up
 const LOW = ["E2", "B2", "E3", "A2", "A2", "C#3", "B2", "E2"];
@@ -68,7 +81,7 @@ const ROLL: Stroke[] = [[5, "덕", 0.45], [5.25, "덕", 0.3], [5.5, "덕", 0.35]
 
 // Each part: its sounds, and what it plays in one beat (`at` its time, `sec` one beat in seconds)
 type Voice = { out: ToneLib.Gain; play: (beat: number, at: number, sec: number) => void };
-const LEVEL: Record<Part, number> = { daegeum: 0.4, gayageum: 0.55, janggu: 0.5 };
+const LEVEL: Record<Part, number> = { daegeum: 0.4, haegeum: 0.3, gayageum: 0.55, janggu: 0.5 };
 
 function makeBand(t: Tone): Record<Part, Voice> {
   const space = new t.Reverb({ decay: 9, preDelay: 0.05, wet: 0.45 }).toDestination();
@@ -83,6 +96,17 @@ function makeBand(t: Tone): Record<Part, Voice> {
   const flute = new t.Synth({ oscillator: { type: "sine" }, envelope: { attack: 0.45, decay: 0.3, sustain: 0.8, release: 1.4 }, volume: -10 }).connect(dOut);
   const breathTone = new t.Filter({ type: "bandpass", frequency: 1400, Q: 0.8 }).connect(dOut);
   const breath = new t.NoiseSynth({ noise: { type: "pink" }, envelope: { attack: 0.4, decay: 0.3, sustain: 0.4, release: 1.2 }, volume: -32 }).connect(breathTone);
+
+  // 해금: two bowed silk strings, a nasal, reedy tone: a sawtooth, darkened, its middle lifted; each note slid into
+  // from above and shaken more and more as it is held
+  const hOut = out();
+  const hNose = new t.Filter({ type: "peaking", frequency: 1200, Q: 1.2, gain: 8 }).connect(hOut);
+  const fiddle = new t.MonoSynth({
+    oscillator: { type: "sawtooth" }, volume: -16,
+    filter: { type: "lowpass", Q: 1.5, rolloff: -24 },
+    filterEnvelope: { attack: 0.5, decay: 0.8, sustain: 0.7, release: 1, baseFrequency: 500, octaves: 2 },
+    envelope: { attack: 0.35, decay: 0.4, sustain: 0.85, release: 0.9 },
+  }).connect(hNose);
 
   // 가야금: plucked strings, each note shaken (농현) or pushed up and let down (꺾는 소리)
   const gOut = out();
@@ -123,6 +147,20 @@ function makeBand(t: Tone): Record<Part, Voice> {
           if (long > 1.5) flute.detune.setValueCurveAtTime(sway(long - 0.9, 4, 22), at + 0.6, long - 0.9); // swaying on it
           flute.triggerAttackRelease(note, long, at);
           breath.triggerAttackRelease(long * 0.8, at);
+        }
+      },
+    },
+    haegeum: {
+      out: hOut,
+      play: (beat, at, sec) => {
+        for (const [bar, b, len, note] of SECOND) {
+          if (bar * BAR + b !== beat) continue;
+          const long = len * sec - 0.25;
+          fiddle.detune.cancelScheduledValues(at);
+          fiddle.detune.setValueAtTime(90, at); // from a little above ...
+          fiddle.detune.linearRampToValueAtTime(0, at + 0.3); // ... down into the note
+          fiddle.detune.setValueCurveAtTime(sway(long - 0.5, 5.5, 30), at + 0.4, long - 0.5); // shaken as it is held
+          fiddle.triggerAttackRelease(note, long, at);
         }
       },
     },
