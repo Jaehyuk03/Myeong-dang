@@ -1,6 +1,7 @@
 "use client";
 
 import type * as ToneLib from "tone";
+import { musicOut } from "./musicVolume";
 
 // Background music, made live with Tone.js (the ♪ button). Any of the four can be on at once:
 //   대금, 해금,        four parts of one very slow piece, on one clock, so together they are a small ensemble:
@@ -84,7 +85,7 @@ type Voice = { out: ToneLib.Gain; play: (beat: number, at: number, sec: number) 
 const LEVEL: Record<Part, number> = { daegeum: 0.4, haegeum: 0.3, gayageum: 0.55, janggu: 0.5 };
 
 function makeBand(t: Tone): Record<Part, Voice> {
-  const space = new t.Reverb({ decay: 9, preDelay: 0.05, wet: 0.45 }).toDestination();
+  const space = new t.Reverb({ decay: 9, preDelay: 0.05, wet: 0.45 }).connect(musicOut(t));
   const out = () => new t.Gain(0).connect(space);
 
   // 대금: a soft tone and its breath, sliding up into each note (시김새) and swaying on it (농음),
@@ -194,7 +195,7 @@ function makeBand(t: Tone): Record<Part, Voice> {
 
 // ---- The temple, on its own time ----
 function temple(t: Tone) {
-  const out = new t.Gain(0).toDestination();
+  const out = new t.Gain(0).connect(musicOut(t));
   out.gain.rampTo(1, 4); // fades in
   const space = new t.Reverb({ decay: 9, preDelay: 0.05, wet: 0.5 }).connect(out);
   // wind: pink noise, a band that wanders, in slow gusts

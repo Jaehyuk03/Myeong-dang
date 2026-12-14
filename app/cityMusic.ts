@@ -1,6 +1,7 @@
 "use client";
 
 import type * as ToneLib from "tone";
+import { musicOut, musicVolume } from "./musicVolume";
 
 // Background music of the other cities (the ♪ button, one item there): one slow melody each, made with Tone.js,
 // played over and over with a rest between, like Seoul's (music.ts). Seoul keeps its own layers.
@@ -224,18 +225,23 @@ function playFile(url: string) {
   const audio = new Audio(url);
   audio.loop = true; audio.volume = 0;
   audio.play().catch(() => {});
+  // its loudness follows the music's volume (musicVolume.ts); an <audio> cannot go past 1
+  const loud = () => Math.min(1, 0.8 * musicVolume.get() ** 2);
+  let fading = 0;
   const fade = (to: number, done?: () => void) => {
-    const step = window.setInterval(() => {
+    clearInterval(fading);
+    const step = fading = window.setInterval(() => {
       audio.volume = Math.max(0, Math.min(1, audio.volume + (to > audio.volume ? 0.05 : -0.05)));
       if (Math.abs(audio.volume - to) < 0.05) { audio.volume = to; clearInterval(step); done?.(); }
     }, 100);
   };
-  fade(0.8);
-  return () => fade(0, () => audio.pause());
+  fade(loud());
+  const stopFollowing = musicVolume.follow(() => fade(loud()));
+  return () => { stopFollowing(); fade(0, () => audio.pause()); };
 }
 
 function playPiece(t: Tone, city: CityMusicKey) {
-  const out = new t.Gain(0).toDestination();
+  const out = new t.Gain(0).connect(musicOut(t));
   const space = new t.Reverb({ decay: 6, preDelay: 0.04, wet: 0.35 }).connect(out);
   const level = new t.Gain(1).connect(space);
   const piece = PIECES[city](t, level);

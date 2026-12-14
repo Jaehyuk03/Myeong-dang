@@ -13,6 +13,7 @@ import { CityPicker } from "./CityPicker";
 import { sound } from "./sound";
 import { music, LAYERS, type Layer as MusicLayer } from "./music";
 import { cityMusic, CITY_SONGS } from "./cityMusic";
+import { musicVolume } from "./musicVolume";
 import type { GapControl } from "./Gap";
 import { useHands, type HandActions, type HandStatus, type Point } from "./hands";
 import { useShared, useSync, type Role } from "./sync";
@@ -257,6 +258,9 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   const [bgm, setBgm] = useShared<MusicLayer[]>(sync, "bgmLayers", []);
   const [cityBgm, setCityBgm] = useShared<boolean>(sync, "bgmCity", false);
   const [bgmOpen, setBgmOpen] = useState(false);
+  // How loud the music is (musicVolume.ts), from the slider in the ♪ list: 1 = as made, up to 1.5
+  const [bgmVolume, setBgmVolume] = useShared<number>(sync, "bgmVolume", 1);
+  useEffect(() => { if (role !== "ipad") musicVolume.set(bgmVolume); }, [bgmVolume, role]);
   useEffect(() => {
     if (role === "ipad") return;
     music.set(city === "seoul" ? bgm : []);
@@ -611,8 +615,16 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
     </div>
   );
 
+  const volumeSlider = (
+    <label className={styles.volume}>
+      <span>{en ? "Volume" : "볼륨"}</span>
+      <input type="range" min={0} max={1.5} step={0.05} value={bgmVolume} onChange={(e) => setBgmVolume(Number(e.target.value))} />
+      <span>{Math.round(bgmVolume * 100)}%</span>
+    </label>
+  );
   const bgmList = bgmOpen && city !== "seoul" && (
     <div className={styles.palettes}>
+      {volumeSlider}
       <button className={cityBgm ? styles.active : ""} onClick={() => setCityBgm(!cityBgm)}>
         <span>{cityBgm ? "♪ " : ""}{en ? CITY_SONGS[city].en : CITY_SONGS[city].ko}</span>
       </button>
@@ -620,6 +632,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
     </div>
   ) || bgmOpen && (
     <div className={styles.palettes}>
+      {volumeSlider}
       {LAYERS.map((m) => (
         <button key={m.key} className={bgm.includes(m.key) ? styles.active : ""}
           onClick={() => setBgm(bgm.includes(m.key) ? bgm.filter((k) => k !== m.key) : [...bgm, m.key])}>
