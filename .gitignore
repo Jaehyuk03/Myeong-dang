@@ -8,3 +8,5 @@ out
 *.tsbuildinfo
 next-env.d.ts
 certificates/
+# sound files for a class, on this laptop only (app/cityMusic.ts)
+/public/music-local/

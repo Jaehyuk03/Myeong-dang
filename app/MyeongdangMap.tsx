@@ -12,6 +12,7 @@ import { Section, TouchPanel, routeSummary, type Pose, type Route } from "./Touc
 import { CityPicker } from "./CityPicker";
 import { sound } from "./sound";
 import { music, LAYERS, type Layer as MusicLayer } from "./music";
+import { cityMusic, CITY_SONGS } from "./cityMusic";
 import type { GapControl } from "./Gap";
 import { useHands, type HandActions, type HandStatus, type Point } from "./hands";
 import { useShared, useSync, type Role } from "./sync";
@@ -252,11 +253,16 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
   }, [role]);
   // The height of the pillars and the moving view sound from the 3D view itself (Blocks.tsx); picks and lines here
   // Background music (music.ts): layers turned on and off with the ♪ button, on any device, several at once;
-  // played on the screen (and the laptop alone)
+  // played on the screen (and the laptop alone). The other cities have one melody each instead (cityMusic.ts).
   const [bgm, setBgm] = useShared<MusicLayer[]>(sync, "bgmLayers", []);
+  const [cityBgm, setCityBgm] = useShared<boolean>(sync, "bgmCity", false);
   const [bgmOpen, setBgmOpen] = useState(false);
-  useEffect(() => { if (role !== "ipad") music.set(bgm); }, [bgm, role]);
-  useEffect(() => () => music.set([]), []);
+  useEffect(() => {
+    if (role === "ipad") return;
+    music.set(city === "seoul" ? bgm : []);
+    cityMusic.set(city !== "seoul" && cityBgm ? city : null);
+  }, [bgm, cityBgm, city, role]);
+  useEffect(() => () => { music.set([]); cityMusic.set(null); }, []);
 
   // The satellite photo is loaded the first time it is turned on (about 100 tiles through /api/satellite).
   const wantSatellite = !!show.satellite;
@@ -605,7 +611,14 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
     </div>
   );
 
-  const bgmList = bgmOpen && (
+  const bgmList = bgmOpen && city !== "seoul" && (
+    <div className={styles.palettes}>
+      <button className={cityBgm ? styles.active : ""} onClick={() => setCityBgm(!cityBgm)}>
+        <span>{cityBgm ? "♪ " : ""}{en ? CITY_SONGS[city].en : CITY_SONGS[city].ko}</span>
+      </button>
+      <small>{en ? "One slow melody for this city." : "이 도시의 느린 멜로디 하나예요."}</small>
+    </div>
+  ) || bgmOpen && (
     <div className={styles.palettes}>
       {LAYERS.map((m) => (
         <button key={m.key} className={bgm.includes(m.key) ? styles.active : ""}
@@ -667,7 +680,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
       {bgmList}
       {/* Round buttons: the colour theme (Seoul only: its 살기 and 사기 colours) and the hands */}
       <div className={styles.roundDock}>
-        <button className={`${styles.roundButton} ${bgmOpen || bgm.length ? styles.active : ""}`} onClick={() => { setBgmOpen(!bgmOpen); setPaletteOpen(false); }} aria-label={en ? "Background music" : "배경음"}>♪</button>
+        <button className={`${styles.roundButton} ${bgmOpen || (city === "seoul" ? bgm.length : cityBgm) ? styles.active : ""}`} onClick={() => { setBgmOpen(!bgmOpen); setPaletteOpen(false); }} aria-label={en ? "Background music" : "배경음"}>♪</button>
         {city === "seoul" && (
           <button className={`${styles.roundButton} ${paletteOpen ? styles.active : ""}`} onClick={() => { setPaletteOpen(!paletteOpen); setBgmOpen(false); }} aria-label="색 테마">
             <i className={styles.themeIcon} style={{ background: `linear-gradient(90deg, ${palette.live} 50%, ${palette.buy} 50%)` }} />
