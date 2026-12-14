@@ -6,6 +6,7 @@ import type { District } from "./modern";
 import type { Palette } from "./palettes";
 import type { PriceModel } from "./price";
 import { tr, type Lang } from "./lang";
+import { HelpMarks } from "./Help";
 import styles from "./page.module.css";
 
 // The iPad as a map you touch (instead of reading panels): the city's areas, coloured by their 사기 share,
@@ -448,8 +449,9 @@ export function OneBar({ model, area, money, palette, mark, lang = "ko" }: {
   return (
     <div className={styles.section}>
       <p>
-        {mark}{tr(lang, "실거래가")} <b>{money(d.actual)}</b> ={" "}
+        {tr(lang, "실거래가")} <b>{money(d.actual)}</b> ={" "}
         <span style={{ color: palette.live }}>{tr(lang, "살기")} {money(d.live)}</span> + <span style={{ color: palette.buy }}>{tr(lang, "사기")} {money(d.buy)} ({Math.round((d.buy / d.actual) * 100)}%)</span>
+        {mark}
       </p>
       <svg viewBox={`0 0 ${W} ${H}`} style={{ aspectRatio: `${W} / ${H}` }}>
         <text x={x0 + w / 2} y={top - 16} fill={palette.ink} fontSize={30} fontWeight={700} textAnchor="middle">{money(d.actual)}</text>
@@ -499,7 +501,7 @@ export function TouchPanel({ title, top, areas, model, palette, picked, route, s
       <div className={styles.touchTop}>{top}</div>
       <div className={styles.touchFoot}>
         <p className={styles.touchHint}>
-          {marks?.hint}{en ? (
+          {marks && <HelpMarks side="before">{marks.hint}</HelpMarks>}{en ? (
             <><b>Tap</b> one place · <b>Draw</b> every place on the line · <b>Two fingers</b> turn · tilt · pinch to size · <b>Three fingers</b> move</>
           ) : (
             <><b>톡</b> 동네 하나 · <b>쓱 긋기</b> 지나간 동네 모두 · <b>두 손가락</b> 돌리기 · 기울이기 · 오므려 크기 · <b>세 손가락</b> 옮기기</>
@@ -507,7 +509,7 @@ export function TouchPanel({ title, top, areas, model, palette, picked, route, s
         </p>
         {/* The pillars: anyone can slide them up and down (or pinch with one hand in front of the camera and lift) */}
         <div className={styles.touchSpread}>
-          {marks?.spread}<b>{en ? "Pillars" : "기둥"}</b>
+          {marks && <HelpMarks side="before">{marks.spread}</HelpMarks>}<b>{en ? "Pillars" : "기둥"}</b>
           <input type="range" min={0} max={1} step={0.01} value={spread} onChange={(e) => onSpread(+e.target.value)} aria-label={en ? "Pillars" : "기둥"}
             style={{ accentColor: palette.buy, ["--fill" as string]: `${spread * 100}%`, ["--tone" as string]: palette.buy }} />
           <span>{en ? "or pinch with one hand and lift, lower to sink" : "또는 한 손으로 집어서 끌어올려요 · 내리면 내려가요"}</span>
@@ -517,7 +519,7 @@ export function TouchPanel({ title, top, areas, model, palette, picked, route, s
       </div>
       <aside className={styles.touchSide}>
         <div className={styles.touchSideBody}>
-        <h1>{title}{marks?.title}{route && marks?.actual}</h1>
+        <h1>{title}{marks && <HelpMarks side="after">{marks.title}{route && marks.actual}</HelpMarks>}</h1>
         {!model ? (
           <p className={styles.small}>{tr(lang, "실거래 모델을 기다리는 중…")}</p>
         ) : route ? (
@@ -528,7 +530,7 @@ export function TouchPanel({ title, top, areas, model, palette, picked, route, s
           <>
             <h2>{mine ? areaName(mine.dong) : tr(lang, "평균")}</h2>
             {mine ? (
-              <OneBar model={model} area={mine.dong} money={money} palette={palette} mark={marks && <>{marks.actual}{marks.live}{marks.other}</>} lang={lang} />
+              <OneBar model={model} area={mine.dong} money={money} palette={palette} mark={marks && <HelpMarks side="after">{marks.actual}{marks.live}{marks.other}</HelpMarks>} lang={lang} />
             ) : (
               <Breakdown model={model} area={picked} money={money} palette={palette} className={styles.partBars}
                 marks={marks && { actual: marks.actual, live: marks.live, other: marks.other }} lang={lang} />

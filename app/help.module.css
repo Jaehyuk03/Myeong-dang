@@ -33,6 +33,31 @@
   box-shadow: 0 0 0 6px rgba(255, 74, 61, 0.25);
 }
 
+/* A group of circles that takes no room (HelpMarks) */
+.marks {
+  position: absolute;
+  display: inline-flex;
+  gap: 4px;
+  white-space: nowrap;
+  z-index: 2;
+}
+
+.marks .dot {
+  margin: 0;
+}
+
+.before {
+  translate: calc(-100% - 6px) -3px;
+}
+
+.after {
+  translate: 6px -3px;
+}
+
+.above {
+  translate: -50% -115%;
+}
+
 @keyframes appear {
   from { transform: scale(0.3); opacity: 0; }
 }

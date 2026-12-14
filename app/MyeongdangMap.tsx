@@ -24,7 +24,7 @@ import { CRITERIA, computeScores, totalScore, type CriterionKey, type Scores, ty
 import { districtOfCells, loadDistricts, loadDongs, loadStreetMap, type District } from "./modern";
 import { COLOR_STOPS, COMPARE_KEY, paint, paintCompare, Scene, type Show, type Spot } from "./Scene";
 import { cellToLatLon, latLonToCell, loadTerrain, type Terrain } from "./terrain";
-import { HelpCard, HelpDot, HelpNote, HelpToggle, type Facts, type HelpId } from "./Help";
+import { HelpCard, HelpDot, HelpMarks, HelpNote, HelpToggle, type Facts, type HelpId } from "./Help";
 import helpStyles from "./help.module.css";
 import { krw, tr, type Lang } from "./lang";
 import styles from "./page.module.css";
@@ -569,7 +569,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
     if (helpOpen === id) { setHelpOpen(null); return; }
     setHelpOpen(id);
     setSpread(1);
-    if (id === "name" || id === "object" || id === "blank" || id === "message") pickOne(null);
+    if (id === "name" || id === "object" || id === "how" || id === "blank" || id === "coactivity" || id === "message") pickOne(null);
     else if (id !== "words" && gapPick == null && model?.dongs.length) {
       pickOne(model.dongs.reduce((a, b) => (b.actual > a.actual ? b : a)).dong);
     }
@@ -730,7 +730,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
           onPose={posePhone} areaName={shownName} label={(k) => dongs[k]?.name ?? ""} money={money} link={link}
           water={terrain && fs ? { mask: fs.isWater, cols: terrain.cols, rows: terrain.rows, bounds: terrain.bounds } : null}
           marks={helpHere ? {
-            actual: dot("words"), spread: dot("object"), live: dot("method"), other: dot("other"), hint: dot("blank"), title: <>{dot("name")}{dot("message")}</>,
+            actual: dot("words"), spread: dot("object"), live: dot("method"), other: dot("other"), hint: <>{dot("how")}{dot("blank")}</>, title: <>{dot("name")}{dot("coactivity")}{dot("message")}</>,
             twin: (
               <p className={styles.small}>
                 {dot("twin")}{en ? "Twin 동" : "쌍둥이 동"}{facts?.twin ? ` · ${facts.twin.name} ${facts.twin.actual}` : en ? " · pick a 동 to see it" : " · 동을 고르면 보여요"}
@@ -799,12 +799,12 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
                 <Section route={route} model={m} money={money} areaName={shortName} palette={palette} big lang={lang} />
               </div>
             )}
-            <p className={`${styles.formula} ${helpHere && helpOpen === "words" ? helpStyles.focus : ""} ${helpHere && helpOpen === "name" ? helpStyles.away : ""}`}
+            <p className={`${styles.formula} ${helpHere && helpOpen === "words" ? helpStyles.focus : ""} ${helpHere && (helpOpen === "name" || helpOpen === "coactivity") ? helpStyles.away : ""}`}
               style={en && role === "screen" ? { fontSize: "clamp(16px, 1.7vw, 34px)" } : undefined /* English runs longer */}>
               <span>{along ? (en ? `Drawn line · ${along.count} 동 average` : `그은 선 · 동 ${along.count}곳 평균`) : gapMine ? shownName(gapMine.dong) : en ? "Seoul average" : "서울 평균"} · 84㎡</span>
-              {tr(lang, "실거래가")} <b>{money(actual * s)}</b> − <span style={{ color: palette.live }}>{tr(lang, "살기 값")} <b>{money(live * s)}</b>{dot("twin")}</span>
+              {tr(lang, "실거래가")} <b>{money(actual * s)}</b> − <span style={{ color: palette.live }}>{tr(lang, "살기 값")} <b>{money(live * s)}</b>{helpHere && <HelpMarks side="above">{dot("twin")}</HelpMarks>}</span>
               {" = "}<span style={{ color: palette.buy }}>{tr(lang, "사기 값")} <b>{money(buy * s)}</b> ({Math.round((buy / actual) * 100 * s)}%)</span>
-              {dot("words")}
+              {helpHere && <HelpMarks side="after">{dot("words")}</HelpMarks>}
             </p>
             {/* Where the 3D things are: the city, a tower's 살기 parts (right of the middle, past their tags), its top (the unexplained part) */}
             {dot("object", { position: "absolute", left: "30%", top: "72%" })}
@@ -812,6 +812,8 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
             {dot("other", { position: "absolute", left: "63%", top: "23%" })}
             {dot("blank", { position: "absolute", left: "76%", top: "82%" })}
             {dot("message", { position: "absolute", left: "49%", top: "45%" })}
+            {dot("how", { position: "absolute", left: "40%", top: "82%" })}
+            {dot("coactivity", { position: "absolute", left: "49%", top: "37%" })}
             {dot("name", { position: "absolute", left: "49%", top: "30%" })}
             {helpHere && helpOpen && facts && <HelpCard id={helpOpen} facts={facts} lang={lang} />}
           </div>
@@ -1125,7 +1127,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
         <span ref={cursorName} />
       </div>
 
-      <div className={`${styles.legend} ${helpHere && helpOpen === "name" ? helpStyles.away : ""}`}>
+      <div className={`${styles.legend} ${helpHere && (helpOpen === "name" || helpOpen === "coactivity") ? helpStyles.away : ""}`}>
         {tab === "gap" ? (
           <>
             <em><b className={styles.water} style={{ background: palette.live }} /> {tr(lang, "살기 값")}</em>

@@ -10,10 +10,10 @@ import styles from "./help.module.css";
 //   iPad:   tap a number → the presenter's note opens on the iPad
 //   screen: the same item opens as a short card on the left, and the view moves to what it is about
 // Both devices share which item is open (MyeongdangMap.tsx, useShared "helpOpen").
-// The texts are here, in the order of the talk, about 6 and a half minutes in all; the last one is the message. Numbers in them come from the model, live (Facts).
+// The texts are here, in the order of the talk, about 8 minutes in all; the last one is the message. Numbers in them come from the model, live (Facts).
 // A note: how long, what to do on the iPad, what to say; the rest is folded under "질문이 나오면" for questions.
 
-export type HelpId = "name" | "words" | "object" | "method" | "twin" | "other" | "blank" | "message";
+export type HelpId = "name" | "words" | "object" | "how" | "method" | "twin" | "other" | "blank" | "coactivity" | "message";
 
 // The live numbers the texts use: the shown 동 (or Seoul's average when none is picked)
 export type Facts = {
@@ -134,6 +134,36 @@ export const HELP: Item[] = [
     ),
   },
   {
+    id: "how",
+    title: "만지는 법",
+    time: "40초",
+    card: () => (
+      <>
+        <p><b>손</b> · 카메라 앞에서 엄지와 검지로 집어 끌어올리면 기둥이 솟고, 집은 채 내리면 내려가요.</p>
+        <p><b>아이패드</b> · 톡: 동네 하나 · 쓱 긋기: 지나간 동네 모두 · 두 손가락: 돌리기 · 기울이기 · 크기 · 세 손가락: 옮기기</p>
+        <p>아이패드 지도를 움직이면 스크린도 같이 움직여요.</p>
+      </>
+    ),
+    note: () => (
+      <>
+        <Do>카메라 앞에서 집어 올려 보이고, 아이패드로 동 하나를 톡, 한 줄을 쓱 그어 보여요.</Do>
+        <Say lines={[
+          <>이 작품은 두 가지로 만집니다. 스크린 앞의 손, 그리고 아이패드입니다.</>,
+          <>카메라 앞에서 엄지와 검지로 집어 끌어올리면 기둥이 솟고, 집은 채 내리면 내려갑니다. 손을 떼면 그 높이에 멈춥니다.</>,
+          <>아이패드에서 동을 톡 누르면 그 동이 탑이 되고, 손가락으로 쓱 그으면 지나간 동이 모두 탑이 되면서 단면도가 나옵니다.</>,
+          <>두 손가락으로 돌리고 기울이고 크기를 바꾸고, 세 손가락으로 옮깁니다. 아이패드 지도를 움직이면 스크린의 지도도 같이 움직입니다.</>,
+        ]} />
+        <More title={MORE}>
+          <ul>
+            <li>손이 잘 안 잡히면 아이패드 아래 기둥 막대로 올려요. 기둥이 올라갈수록 아이패드 지도에도 색이 차올라요.</li>
+            <li>맨 위 도시 이름을 누르면 도시 목록이 열려요: 서울, 뉴욕, 런던, 파리, 대전.</li>
+            <li>♪ 버튼: 도시마다 다른 배경음과 볼륨. 색 버튼: 색 테마(서울).</li>
+          </ul>
+        </More>
+      </>
+    ),
+  },
+  {
     id: "method",
     title: "어떻게 계산했나",
     time: "1분 30초",
@@ -242,16 +272,38 @@ export const HELP: Item[] = [
     ),
     note: (f) => (
       <>
-        <Do>말한 뒤 7번으로.</Do>
+        <Do>말한 뒤 8번으로.</Do>
         <Say lines={[
           <>기둥이 없는 곳은 최근 두 달 거래가 3건이 안 된 동입니다. 값을 지어내지 않고, 실제로 팔린 곳만 보여 줍니다.</>,
         ]} />
         <More title={MORE}>
           <ul>
             <li>서울 {f.dongs}개 동 가운데 {f.priced}개만 값이 있어요. 산과 공원, 단독주택·상업 지역, 또는 두 달 사이 거래가 적었던 곳이에요.</li>
-            <li>거래 데이터는 1분마다 다시 받아요. 새 거래가 쌓이면 고를 수 있는 동이 늘어요.</li>
+            <li>스크린과 아이패드는 미리 저장해 둔 거래로 보여 줘요. 노트북 한 대로 볼 때는 1분마다 새 거래를 받아, 쌓일수록 고를 수 있는 동이 늘어요.</li>
           </ul>
         </More>
+      </>
+    ),
+  },
+  {
+    id: "coactivity",
+    title: "COACTIVITY",
+    time: "40초",
+    card: () => (
+      <>
+        <p>한 사람은 손으로 기둥을 끌어올리고, 다른 사람은 아이패드로 동네를 고릅니다.</p>
+        <p>사기 값도 한 사람이 아니라, 사고파는 많은 사람이 함께 쌓아 올린 값입니다.</p>
+      </>
+    ),
+    note: () => (
+      <>
+        <Do>스크린 가운데에 COACTIVITY가 떠요. 말한 뒤 9번으로.</Do>
+        <Say lines={[
+          <>이 수업의 주제는 COACTIVITY, 함께 하는 활동입니다.</>,
+          <>이 작품은 혼자서는 다 볼 수 없습니다. 한 사람이 스크린 앞에서 기둥을 끌어올리고, 다른 사람이 아이패드로 동네를 골라야 그 동네의 값이 탑으로 나뉩니다.</>,
+          <>작품이 보여 주는 값도 그렇습니다. 사기 값은 한 사람이 매긴 값이 아니라, 사고파는 많은 사람의 기대가 함께 쌓아 올린 값입니다.</>,
+          <>관객이 함께 기둥을 끌어올리는 동작은, 우리가 함께 집값을 끌어올려 온 모습이기도 합니다.</>,
+        ]} />
       </>
     ),
   },
@@ -280,7 +332,7 @@ export const HELP: Item[] = [
   },
 ];
 
-// The same seven in English (the "EN/한" button). Facts come in English then (money as ₩, "Seoul average").
+// The same items in English (the "EN/한" button). Facts come in English then (money as ₩, "Seoul average").
 const EN: Record<HelpId, Text> = {
   name: {
     title: "Myeongdang",
@@ -355,6 +407,35 @@ const EN: Record<HelpId, Text> = {
             <li>Each pillar differs a little from its 동&rsquo;s average by its own conditions (at most 1.4 times). One scale for all of Seoul, so lifted all the way shows the real ratio.</li>
             <li>The tower, from the bottom: base land → living parts → buying parts → the unseen share on top.</li>
             <li>Draw a line on the iPad: every 동 it crosses becomes a tower, with a cross-section.</li>
+          </ul>
+        </More>
+      </>
+    ),
+  },
+  how: {
+    title: "How to use it",
+    time: "40 s",
+    card: () => (
+      <>
+        <p><b>Hand</b> · In front of the camera, pinch with the thumb and index finger and lift: the pillars rise. Keep the pinch and lower: they sink.</p>
+        <p><b>iPad</b> · Tap: one neighbourhood · Swipe: every one it crosses · Two fingers: turn, tilt, size · Three fingers: move</p>
+        <p>Move the iPad map, and the screen moves with it.</p>
+      </>
+    ),
+    note: () => (
+      <>
+        <Do>Pinch and lift in front of the camera, then tap one 동 and swipe one line on the iPad.</Do>
+        <Say lines={[
+          <>You touch this work in two ways: your hand in front of the screen, and the iPad.</>,
+          <>In front of the camera, pinch with the thumb and index finger and lift, and the pillars rise. Keep the pinch and lower it, and they sink. Let go, and they stay.</>,
+          <>On the iPad, tap a 동 and it becomes a tower; swipe a line, and every 동 it crosses becomes a tower, with a section drawing.</>,
+          <>Two fingers turn, tilt and size the map; three fingers move it. Move the iPad map, and the map on the screen moves with it.</>,
+        ]} />
+        <More title={MORE_EN}>
+          <ul>
+            <li>If the hand is not picked up, use the pillar bar at the bottom of the iPad. As the pillars rise, colour fills the iPad map too.</li>
+            <li>Tap the city name at the top for the list of cities: Seoul, New York, London, Paris, Daejeon.</li>
+            <li>♪: a different background melody for each city, and its volume. The colour button: colour themes (Seoul).</li>
           </ul>
         </More>
       </>
@@ -465,16 +546,37 @@ const EN: Record<HelpId, Text> = {
     ),
     note: (f) => (
       <>
-        <Do>Then go on to 7.</Do>
+        <Do>Then go on to 8.</Do>
         <Say lines={[
           <>Where there are no pillars, fewer than 3 homes sold in the last two months. No price is made up: only places that really sold are shown.</>,
         ]} />
         <More title={MORE_EN}>
           <ul>
             <li>Only {f.priced} of Seoul&rsquo;s {f.dongs} 동 have a price: mountains and parks, houses and business districts, or few sales in those two months.</li>
-            <li>Sales are fetched again every minute. As new ones come in, more 동 can be picked.</li>
+            <li>The screen and the iPad show sales saved beforehand. On a single laptop, new sales are fetched every minute, and as they come in, more 동 can be picked.</li>
           </ul>
         </More>
+      </>
+    ),
+  },
+  coactivity: {
+    title: "COACTIVITY",
+    time: "40 s",
+    card: () => (
+      <>
+        <p>One person lifts the pillars by hand; another picks a neighbourhood on the iPad.</p>
+        <p>The buying value, too, is set not by one person but stacked up by the many who buy and sell.</p>
+      </>
+    ),
+    note: () => (
+      <>
+        <Do>COACTIVITY shows in the middle of the screen. Then go on to 9.</Do>
+        <Say lines={[
+          <>The theme of this class is COACTIVITY: acting together.</>,
+          <>This work cannot be seen in full alone. One person lifts the pillars in front of the screen, another picks a neighbourhood on the iPad, and only then does its price come apart into a tower.</>,
+          <>So is the value it shows. The buying value is not set by one person; it is stacked up by the hopes of the many who buy and sell.</>,
+          <>Lifting the pillars together is also how we have pushed up home prices together.</>,
+        ]} />
       </>
     ),
   },
@@ -517,6 +619,12 @@ export function HelpToggle({ on, onToggle, className }: { on: boolean; onToggle:
   );
 }
 
+// Circles laid over the page, taking no room, so nothing moves when the mode is turned on: placed where they
+// would stand in the line, then moved to its left (before), its right (after) or above it (above)
+export function HelpMarks({ side, children }: { side: "before" | "after" | "above"; children: ReactNode }) {
+  return <span className={`${styles.marks} ${styles[side]}`}>{children}</span>;
+}
+
 // One small circle beside an element: its number on the iPad, "?" on the screen
 export function HelpDot({ id, open, onOpen, shape, style, lang = "ko" }: {
   id: HelpId; open: boolean; onOpen: (id: HelpId) => void; shape: "number" | "question"; style?: CSSProperties; lang?: Lang;
@@ -546,9 +654,15 @@ export function HelpNote({ id, facts, onClose, lang = "ko" }: { id: HelpId; fact
 }
 
 // The screen: the short card for the open item, on the left, clear of the map in the middle.
-// 0, the title, is a cover instead: the name in the middle of the screen, the city standing behind it.
+// 0, the title, is a cover instead: the name in the middle of the screen, the city standing behind it. So is COACTIVITY.
 export function HelpCard({ id, facts, lang = "ko" }: { id: HelpId; facts: Facts; lang?: Lang }) {
   const item = textOf(id, lang);
+  if (id === "coactivity") return (
+    <div className={styles.cover} key={id}>
+      <p className={styles.latin} style={{ color: facts.palette.buy }}>COACTIVITY</p>
+      <div style={{ color: facts.palette.ink }}>{item.card(facts)}</div>
+    </div>
+  );
   if (id === "name") return (
     <div className={styles.cover} key={id}>
       <p className={styles.han} style={{ color: facts.palette.buy }}>明堂 :</p>
