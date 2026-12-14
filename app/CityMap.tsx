@@ -27,12 +27,19 @@ type Station = [number, number, number, string]; // lat, lon, lines, name
 type CityDeal = { id: string; name: string; day: string; price: number; year: number; zip?: string; lat?: number; lon?: number; condo?: number; elevator?: number };
 type Area = District & { zips?: string[] };
 
+// One city's data, loaded and worked out together. Kept after the first visit, so going back to a city is quick.
+type CityData = { key: CityKey; terrain: Terrain; fs: Scores; areas: Area[]; cellArea: Int16Array; stations: Station[]; deals: CityDeal[] };
+const loaded = new Map<CityKey, CityData>();
+const NO_AREAS: Area[] = [], NO_DEALS: CityDeal[] = [];
+
 const smooth = (x: number, a: number, b: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
 
 // The modern features of each cell: 일자리 and 역세권 (사기), 물가·남향 (살기, like Seoul's 한강·남향).
+const fitSaved = new WeakMap<CityDeal[], { model: ReturnType<typeof priceModel>; r2Flat: number; r2Live: number }>();
+const modernSaved = new WeakMap<Scores, ReturnType<typeof modernOf>>(); // per city, kept like its data
 function modernOf(t: Terrain, fs: Scores, city: City, stations: Station[]) {
   const { cols, rows, cellMeters: cs } = t;
   const n = cols * rows;
@@ -121,12 +128,11 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
   const city = CITIES[cityKey];
   const en = lang === "en", cityName = tr(lang, city.name);
   const router = useRouter();
-  const [terrain, setTerrain] = useState<Terrain | null>(null);
-  const [fs, setFs] = useState<Scores | null>(null);
-  const [areas, setAreas] = useState<Area[]>([]);
-  const [cellArea, setCellArea] = useState<Int16Array | null>(null);
-  const [stations, setStations] = useState<Station[] | null>(null);
-  const [deals, setDeals] = useState<CityDeal[]>([]);
+  // The city on the map. While the next one loads, the last one's map stays (its 3D view is not rebuilt), without pillars.
+  const [shown, setShown] = useState<CityData | null>(null);
+  const data = shown?.key === city.key ? shown : null;
+  const terrain = data?.terrain ?? null, fs = data?.fs ?? null, cellArea = data?.cellArea ?? null, stations = data?.stations ?? null;
+  const areas = data?.areas ?? NO_AREAS, deals = data?.deals ?? NO_DEALS;
   const [status, setStatus] = useState("");
   // The demo opens with the data saved by `pnpm save:cities` (public/data); "실시간으로 다시 받기" asks the live APIs.
   const [live, setLive] = useState(false);
@@ -147,27 +153,34 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
         if (j.savedAt) setSavedAt(j.savedAt.slice(0, 10));
         return j[data];
       });
-    setDeals([]); setError("");
+    setError("");
+    const before = !live && loaded.get(city.key);
+    if (before) { setShown(before); setStatus(""); return; } // seen before: at once
+    let gone = false; // switched on before this one was ready: stop, so a quick swipe past it costs nothing
     setStatus(`${city.name} 지형 불러오는 중…`);
+    const lists = Promise.all([api("areas"), api("stations"), api("deals"), city.river ? api("river") : null]);
     loadTerrain(city.bounds, CELL_METERS)
-      .then(async (t) => {
-        setTerrain(t);
+      .then(async (terrain) => {
+        if (gone) return;
         setStatus("풍수 다섯 기준 계산 중…");
         await new Promise((r) => setTimeout(r, 30)); // let the status show before the long calculation
-        const river = city.river ? riverCells(t, await api("river"), city.river) : undefined;
-        setFs(computeScores(t, city.waterBelow, river));
-        setStatus(`${city.area} 경계 불러오는 중…`);
-        const a: Area[] = await api("areas");
-        setAreas(a);
-        setCellArea(districtOfCells(t, a));
+        const [areas, stations, deals, river] = await lists;
+        if (gone) return;
+        const fs = computeScores(terrain, city.waterBelow, river ? riverCells(terrain, river, city.river!) : undefined);
+        const one: CityData = { key: city.key, terrain, fs, areas, cellArea: districtOfCells(terrain, areas), stations, deals };
+        if (!live) loaded.set(city.key, one);
+        setShown(one); // all at once: nothing is worked out from one city's ground and another's sales
         setStatus("");
       })
-      .catch((e) => setError(String(e)));
-    api("stations").then(setStations).catch((e) => setError(String(e)));
-    api("deals").then(setDeals).catch((e) => setError(String(e)));
+      .catch((e) => { if (!gone) setError(String(e)); });
+    return () => { gone = true; };
   }, [city, live]);
 
-  const mo = useMemo(() => (terrain && fs && stations ? modernOf(terrain, fs, city, stations) : null), [terrain, fs, stations, city]);
+  const mo = useMemo(() => {
+    if (!terrain || !fs || !stations) return null;
+    if (!modernSaved.has(fs)) modernSaved.set(fs, modernOf(terrain, fs, city, stations));
+    return modernSaved.get(fs)!;
+  }, [terrain, fs, stations, city]);
 
   // Per area: the average of each feature over its land, and its centre cell.
   const perArea = useMemo(() => {
@@ -217,12 +230,15 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
   // (New York: condo or co-op, elevator or walk-up; London: new build or not).
   const fit = useMemo(() => {
     if (!perArea || !deals.length) return null;
+    if (fitSaved.has(deals)) return fitSaved.get(deals)!; // the same city's sales: the same model as last time
     const sales = deals.map((d, n) => ({ dong: dealArea[n], perM2: d.price, area: d.elevator ?? 0, floor: d.condo ?? 0, year: d.year }));
     const only = (keep: (f: Feature) => boolean) => {
       const js = FEATURES.map((f, j) => (keep(f) ? j : -1)).filter((j) => j >= 0);
       return priceModel(js.map((j) => FEATURES[j]), perArea.features.map((row) => js.map((j) => row[j])), sales)?.r2 ?? 0;
     };
-    return { model: priceModel(FEATURES, perArea.features, sales), r2Flat: only(() => false), r2Live: only((f) => f.side === "live") };
+    const made = { model: priceModel(FEATURES, perArea.features, sales), r2Flat: only(() => false), r2Live: only((f) => f.side === "live") };
+    fitSaved.set(deals, made);
+    return made;
   }, [perArea, deals, dealArea]);
   const model = fit?.model ?? null;
   // Each 100 m cell's own 살기 값 and price, for the finer pillars (as in Seoul)
@@ -269,18 +285,17 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
       {link && <p className={`${styles.link} ${link.connected ? styles.linked : ""}`}>{link.text}</p>}
       {role === "ipad" ? (
         <p className={styles.loading}>{error || status || `지도는 스크린에 보여요 (${city.name}).`}</p>
-      ) : terrain && fs && cellArea ? (
+      ) : shown ? (
         <Canvas dpr={[1, 2]} camera={{ position: [0, 22, 28], fov: 45 }} style={role === "screen" ? SCREEN_FRAME : undefined}>
           <color attach="background" args={[palette.bg]} />
-          {model && (
+          {model && terrain && fs && cellArea && (
             <Blocks terrain={terrain} isWater={fs.isWater} cellArea={cellArea} areas={areas} model={model} money={city.money}
               spread={spread} onSpread={wheelSpread} palette={palette} picked={pick} onPick={pickOne} control={control}
               areaName={(k) => areaName[k]} columns={columns} buyLook={buyLook} cells={cells} homes={homes} waterBelow={city.waterBelow} rivers={rivers} route={route} lang={lang} pose={pose} />
           )}
         </Canvas>
-      ) : (
-        <p className={styles.loading}>{error || status}</p>
-      )}
+      ) : null}
+      {role !== "ipad" && !data && <p className={styles.loading}>{error || status}</p>}
 
       {/* The formula, always on the map: the numbers fill up as the hands open (as in Seoul). */}
       {model && role !== "ipad" && terrain && ((m) => {

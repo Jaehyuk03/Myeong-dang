@@ -37,7 +37,7 @@ const STEP = 4; // px between the points tested along a drawn line
 const DEPTH = 1400; // px: how far the eye is from the sheet (CSS perspective)
 const MAX_TILT = 1.1; // radians the sheet can lean back (about 63°)
 
-export function TouchMap({ areas, model, palette, picked, route, onPick, onRoute, onPose, areaName, water, room = 0 }: {
+export function TouchMap({ areas, model, palette, picked, route, onPick, onRoute, onPose, areaName, water, room = 0, spread = 1 }: {
   areas: District[];
   model: PriceModel | null;
   palette: Palette;
@@ -49,6 +49,7 @@ export function TouchMap({ areas, model, palette, picked, route, onPick, onRoute
   areaName: (k: number) => string;
   water?: Water | null;
   room?: number; // 0–1: the share on the right kept free (for the floating panel), so the city first sits left of it
+  spread?: number; // the pillars (0–1): the 사기 colour comes up as they rise, so the iPad shows it too
 }) {
   const box = useRef<HTMLDivElement>(null), sheet = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -151,15 +152,32 @@ export function TouchMap({ areas, model, palette, picked, route, onPick, onRoute
     const shares = model?.dongs.map((d) => d.buy / d.actual) ?? [0, 1];
     return [Math.min(...shares), Math.max(...shares)];
   }, [model]);
+  // The water as a picture. Its cells are 100 m, so a small city (Paris) drawn big shows them as blurry blocks:
+  // the cells are blown up smoothly to a few times their size, then cut sharp again (soft edge → clean edge).
   const waterPicture = useMemo(() => {
     if (!water || typeof document === "undefined") return null;
-    const c = document.createElement("canvas");
-    c.width = water.cols; c.height = water.rows;
-    const ctx = c.getContext("2d")!, img = ctx.createImageData(water.cols, water.rows);
+    const small = document.createElement("canvas");
+    small.width = water.cols; small.height = water.rows;
+    const img = small.getContext("2d")!.createImageData(water.cols, water.rows);
+    for (let i = 0; i < water.mask.length; i++) if (water.mask[i]) img.data[i * 4 + 3] = 255;
+    small.getContext("2d")!.putImageData(img, 0, 0);
+    const k = Math.max(1, Math.min(6, Math.ceil(1600 / water.cols))); // about 1600 px across
+    const big = document.createElement("canvas");
+    big.width = water.cols * k; big.height = water.rows * k;
+    const ctx = big.getContext("2d")!;
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+    ctx.filter = `blur(${k * 0.6}px)`; // rounds off the cells' corners (where the browser can blur a canvas)
+    ctx.drawImage(small, 0, 0, big.width, big.height);
+    ctx.filter = "none";
+    const px = ctx.getImageData(0, 0, big.width, big.height);
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(palette.water.slice(i, i + 2), 16));
-    for (let i = 0; i < water.mask.length; i++) if (water.mask[i]) { img.data[i * 4] = r; img.data[i * 4 + 1] = g; img.data[i * 4 + 2] = b; img.data[i * 4 + 3] = 220; }
-    ctx.putImageData(img, 0, 0);
-    return c;
+    for (let i = 0; i < px.data.length; i += 4) {
+      const a = px.data[i + 3];
+      px.data[i] = r; px.data[i + 1] = g; px.data[i + 2] = b;
+      px.data[i + 3] = a < 105 ? 0 : a > 135 ? 220 : ((a - 105) / 30) * 220; // a thin soft rim, then solid
+    }
+    ctx.putImageData(px, 0, 0);
+    return big;
   }, [water, palette]);
   const outline = useMemo(() => { const all = new Path2D(); view.shapes.forEach((s) => all.addPath(s.path)); return all; }, [view]);
   const drawing = useRef<[number, number][]>([]); // the line under the finger, in px of the sheet
@@ -179,9 +197,9 @@ export function TouchMap({ areas, model, palette, picked, route, onPick, onRoute
     };
     view.shapes.forEach((s, k) => {
       const d = byArea.get(k);
-      // 사기 share → from the ground's grey to gold. No sales: darker.
+      // 사기 share → from the ground's grey to gold, as far as the pillars are up (down: all grey). No sales: darker.
       const t = d ? (d.buy / d.actual - shareRange[0]) / (shareRange[1] - shareRange[0] || 1) : 0;
-      let color = d ? mix(palette.ground, palette.buy, 0.15 + 0.85 * Math.min(1, Math.max(0, t))) : mix(palette.bg, palette.ground, 0.6);
+      let color = d ? mix(palette.ground, palette.buy, (0.15 + 0.85 * Math.min(1, Math.max(0, t))) * Math.min(1, Math.max(0, spread))) : mix(palette.bg, palette.ground, 0.6);
       if (focus && !focus.has(k)) color = mix(color, palette.bg, 0.6);
       ctx.fillStyle = color;
       ctx.fill(s.path);
@@ -476,7 +494,7 @@ export function TouchPanel({ title, top, areas, model, palette, picked, route, s
       {areas.length ? (
         <TouchMap areas={areas} model={model} palette={palette} picked={picked} route={route} room={0.3}
           onPick={(k) => { onRoute(null); onPick(k); }} onRoute={(r) => { onPick(null); onRoute(r); }}
-          onPose={onPose} areaName={short} water={water} />
+          onPose={onPose} areaName={short} water={water} spread={spread} />
       ) : <p className={styles.touchLoading}>{tr(lang, "지도 불러오는 중…")}</p>}
       <div className={styles.touchTop}>{top}</div>
       <div className={styles.touchFoot}>
