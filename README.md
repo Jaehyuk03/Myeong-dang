@@ -21,6 +21,8 @@ Open http://localhost:3000 (the laptop alone: map and panels together).
 - 데모 전에 새로 받기:
   1. `pnpm dev:mobile`을 켜 둔 채로 `pnpm save:cities` → 서울(상가·지하철, 실거래가, 구·동 경계), 뉴욕, 런던.
   2. `node scripts/save-daejeon.mjs` → 대전 (서버 없이, 4분쯤).
+  3. `node scripts/save-paris.mjs` → 파리 (서버 없이, 30초쯤). 파리 거래 자료(DVF)는 반년마다(4월·10월) 나와요.
+- 지형 타일도 `public/tiles`에 저장돼 있어서 AWS를 기다리지 않아요. 도시를 더하거나 범위를 바꿀 때만 `node scripts/save-tiles.mjs`.
 
 ## 전시: 스크린 + 아이패드 (`pnpm dev:mobile`)
 두 기기가 같은 설정을 나눠 써요. 스크린은 지도만, 아이패드는 패널과 카메라(손 인식)만 보여요.
@@ -92,13 +94,13 @@ Open http://localhost:3000 (the laptop alone: map and panels together).
 
 ### 색 (`app/palettes.ts`)
 - 서울만 색을 바꿀 수 있어요(오른쪽 아래 둥근 색 버튼). 단청에서 가져온 네 가지와 오방 · 청황: 뇌록과 석간주, 삼청과 장단, 양록과 석황, 군청과 주홍. 살기는 처마의 차가운 색(녹·청), 사기는 따뜻한 색(적·황)이에요.
-- 뉴욕(강철과 달러), 런던(돌과 버스), 대전(한밭과 과학)은 고정이에요.
+- 뉴욕(강철과 달러), 런던(돌과 버스), 대전(한밭과 과학), 파리(아연 지붕과 금박)는 고정이에요.
 
 ### 쌍둥이 동
 - 동 하나를 고르고 탑이 서면, 쌍둥이 동(그 동의 살기 값으로 살 수 있는 동)이 실제 그 동 자리에 작은 탑으로 같은 축척에 서요. 고른 탑보다 가늘고 살짝 투명해요.
 
 ## How it works
-- Other cities (`app/CityMap.tsx`, `app/cities.ts`): New York, London and 대전 on the same three layers. 대전: 행정동 borders (통계청, vuski/admdongkor), 국토교통부 apartment sales of the last 6 months (data.go.kr, as an 84㎡ price), each placed at its 법정동 (looked up on OpenStreetMap), 도시철도 1호선 and 대전역 · 서대전역 (OpenStreetMap). Saved only (`scripts/save-daejeon.mjs`).
+- Other cities (`app/CityMap.tsx`, `app/cities.ts`): New York, London, 대전 and Paris on the same three layers. 대전: 행정동 borders (통계청, vuski/admdongkor), 국토교통부 apartment sales of the last 6 months (data.go.kr, as an 84㎡ price), each placed at its 법정동 (looked up on OpenStreetMap), 도시철도 1호선 and 대전역 · 서대전역 (OpenStreetMap). Saved only (`scripts/save-daejeon.mjs`). Paris: the 80 quartiers (Ville de Paris), every flat sold in 2025 (DVF géolocalisées, data.gouv.fr, as an 84㎡ price, each at its own address), métro and RER stops with their lines (Île-de-France Mobilités), and the Seine drawn from OpenStreetMap (the elevation tiles miss it in the centre). Saved only (`scripts/save-paris.mjs`).
 - `app/fengshui.ts`: 간룡 · 장풍 · 득수 · 정혈 · 좌향 from elevation (`app/terrain.ts`, AWS Terrarium tiles).
 - `app/api/myeongdang/route.ts` calls the APIs live: subway stations and apartment sales (서울 열린데이터광장 `subwayStationMaster`, `tbLnOpendataRtmsV`), academies, hospitals, clinics, marts (소상공인 상가(상권)정보). Places are kept in server memory for an hour; sales are fetched fresh every call.
 - `app/capital.ts`: 일자리 (distance to 강남 · 광화문 · 여의도), 역세권, 학군 (academies + `public/schools.json` from the 전국초중등학교위치표준데이터 CSV, which has no API), 한강·남향, 생활.

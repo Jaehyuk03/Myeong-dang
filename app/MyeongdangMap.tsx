@@ -114,9 +114,9 @@ function spearman(a: number[], b: number[]) {
 
 // The cities, in the order of the city switcher (Seoul in the middle), and each one's colours (palettes.ts)
 // [city, name, a line about it]
-const CITY_NAMES: ["seoul" | CityKey, string, string][] = [["nyc", "뉴욕", "NEW YORK · 미국"], ["seoul", "서울", "SEOUL · 한국"], ["daejeon", "대전", "DAEJEON · 한국"], ["london", "런던", "LONDON · 영국"]];
-const CITY_NAMES_EN: ["seoul" | CityKey, string, string][] = [["nyc", "New York", "NEW YORK · USA"], ["seoul", "Seoul", "SEOUL · KOREA"], ["daejeon", "Daejeon", "DAEJEON · KOREA"], ["london", "London", "LONDON · UK"]];
-const CITY_PALETTE: Record<"seoul" | CityKey, number> = { seoul: 0, nyc: 5, london: 6, daejeon: 7 }; // Seoul: one of SEOUL_PALETTES; the others fixed
+const CITY_NAMES: ["seoul" | CityKey, string, string][] = [["nyc", "뉴욕", "NEW YORK · 미국"], ["seoul", "서울", "SEOUL · 한국"], ["daejeon", "대전", "DAEJEON · 한국"], ["london", "런던", "LONDON · 영국"], ["paris", "파리", "PARIS · 프랑스"]];
+const CITY_NAMES_EN: ["seoul" | CityKey, string, string][] = [["nyc", "New York", "NEW YORK · USA"], ["seoul", "Seoul", "SEOUL · KOREA"], ["daejeon", "Daejeon", "DAEJEON · KOREA"], ["london", "London", "LONDON · UK"], ["paris", "Paris", "PARIS · FRANCE"]];
+const CITY_PALETTE: Record<"seoul" | CityKey, number> = { seoul: 0, nyc: 5, london: 6, daejeon: 7, paris: 8 }; // Seoul: one of SEOUL_PALETTES; the others fixed
 
 const money = (manwon: number) => (manwon >= 10000 ? `${(manwon / 10000).toFixed(1)}억` : `${manwon.toLocaleString()}만`);
 
@@ -807,6 +807,7 @@ export function MyeongdangMap({ role = "solo" }: { role?: Role }) {
           <button onClick={() => chooseCity("nyc")}>뉴욕</button>
           <button onClick={() => chooseCity("london")}>런던</button>
           <button onClick={() => chooseCity("daejeon")}>대전</button>
+          <button onClick={() => chooseCity("paris")}>파리</button>
         </div>
         {role === "solo" && (
           <label className={styles.toggle}>

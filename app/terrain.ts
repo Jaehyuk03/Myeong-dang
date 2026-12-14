@@ -1,6 +1,8 @@
 // Loads real elevation for a lat/lon box from public "Terrarium" tiles
 // (AWS Open Data, SRTM-based, ~30 m per pixel at zoom 12) and resamples it
 // into a regular grid of `cellMeters` cells. Row 0 is north, column 0 is west.
+// The tiles of every city are saved in public/tiles (scripts/save-tiles.mjs), so the ground opens without
+// waiting for AWS; a tile that is not saved comes from AWS.
 
 export type Bounds = { west: number; east: number; south: number; north: number };
 
@@ -14,6 +16,7 @@ export type Terrain = {
 
 const ZOOM = 12;
 const TILE = 256;
+const SAVED_TILE = (x: number, y: number) => `/tiles/terrarium/${ZOOM}/${x}/${y}.png`;
 const TILE_URL = (x: number, y: number) =>
   `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${ZOOM}/${x}/${y}.png`;
 
@@ -52,7 +55,7 @@ export async function loadTerrain(bounds: Bounds, cellMeters: number): Promise<T
   const jobs: Promise<void>[] = [];
   for (let ty = ty0; ty <= ty1; ty++) {
     for (let tx = tx0; tx <= tx1; tx++) {
-      jobs.push(loadImage(TILE_URL(tx, ty)).then((img) => ctx.drawImage(img, (tx - tx0) * TILE, (ty - ty0) * TILE)));
+      jobs.push(loadImage(SAVED_TILE(tx, ty)).catch(() => loadImage(TILE_URL(tx, ty))).then((img) => ctx.drawImage(img, (tx - tx0) * TILE, (ty - ty0) * TILE)));
     }
   }
   await Promise.all(jobs);
@@ -93,6 +96,26 @@ export function cellToLatLon(t: Terrain, col: number, row: number) {
     lat: b.north - ((row + 0.5) / t.rows) * (b.north - b.south),
     lon: b.west + ((col + 0.5) / t.cols) * (b.east - b.west),
   };
+}
+
+// River lines ([lon, lat] points) → the cells they run through, `width` metres wide. 1 = river.
+export function riverCells(t: Terrain, lines: [number, number][][], width: number) {
+  const mask = new Uint8Array(t.cols * t.rows);
+  const reach = Math.max(0, Math.round(width / 2 / t.cellMeters));
+  for (const line of lines) {
+    for (let k = 1; k < line.length; k++) {
+      const a = latLonToCell(t, line[k - 1][1], line[k - 1][0]), b = latLonToCell(t, line[k][1], line[k][0]);
+      const steps = Math.max(1, Math.abs(b.col - a.col), Math.abs(b.row - a.row));
+      for (let s = 0; s <= steps; s++) {
+        const col = Math.round(a.col + ((b.col - a.col) * s) / steps), row = Math.round(a.row + ((b.row - a.row) * s) / steps);
+        for (let dr = -reach; dr <= reach; dr++) for (let dc = -reach; dc <= reach; dc++) {
+          const c = col + dc, r = row + dr;
+          if (c >= 0 && r >= 0 && c < t.cols && r < t.rows) mask[r * t.cols + c] = 1;
+        }
+      }
+    }
+  }
+  return mask;
 }
 
 export function latLonToCell(t: Terrain, lat: number, lon: number) {

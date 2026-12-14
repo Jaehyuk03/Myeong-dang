@@ -29,6 +29,8 @@ const EN: Record<string, string> = {
   "서울": "Seoul",
   "뉴욕": "New York",
   "런던": "London",
+  "대전": "Daejeon",
+  "파리": "Paris",
   "물": "Water",
   "선 지우기": "Clear the line",
   "선택 지우기": "Clear the pick",

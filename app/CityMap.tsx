@@ -13,7 +13,7 @@ import { districtOfCells, type District } from "./modern";
 import { PALETTES, type Palette } from "./palettes";
 import type { Role } from "./sync";
 import { cellValues, priceModel, type Feature } from "./price";
-import { latLonToCell, loadTerrain, type Terrain } from "./terrain";
+import { latLonToCell, loadTerrain, riverCells, type Terrain } from "./terrain";
 import { tr, type Lang } from "./lang";
 import styles from "./page.module.css";
 
@@ -83,7 +83,7 @@ const FEATURES: Feature[] = [
   { key: "station", label: "역세권", side: "buy" },
 ];
 
-// role: "solo" = /nyc or /london alone; "screen" = the map only; "ipad" = the panel only.
+// role: "solo" = /nyc, /london, /daejeon or /paris alone; "screen" = the map only; "ipad" = the panel only.
 // On the screen and the iPad, MyeongdangMap hands in the shared spread, pick and city (so they follow the relay and the hands).
 type Shared<T> = React.Dispatch<React.SetStateAction<T>>;
 // The screen of the show: the left wall, 1920 × 602. The map keeps that shape, as large as the window allows, black around it.
@@ -152,7 +152,8 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
         setTerrain(t);
         setStatus("풍수 다섯 기준 계산 중…");
         await new Promise((r) => setTimeout(r, 30)); // let the status show before the long calculation
-        setFs(computeScores(t, city.waterBelow));
+        const river = city.river ? riverCells(t, await api("river"), city.river) : undefined;
+        setFs(computeScores(t, city.waterBelow, river));
         setStatus(`${city.area} 경계 불러오는 중…`);
         const a: Area[] = await api("areas");
         setAreas(a);
@@ -306,6 +307,7 @@ export function CityMap({ city: cityKey, role = "solo", spread: sharedSpread, on
               <button className={city.key === "nyc" ? styles.active : ""} onClick={() => goTo("nyc")}>뉴욕</button>
               <button className={city.key === "london" ? styles.active : ""} onClick={() => goTo("london")}>런던</button>
               <button className={city.key === "daejeon" ? styles.active : ""} onClick={() => goTo("daejeon")}>대전</button>
+              <button className={city.key === "paris" ? styles.active : ""} onClick={() => goTo("paris")}>파리</button>
             </div>
             <p className={styles.small}>
               서울과 같은 지도예요. 현실 땅 위에 실거래가가 기둥으로 솟아요. 땅 색 부분이 살기 값(풍수로 계산), 금색이 사기 값이에요.

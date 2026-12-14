@@ -25,4 +25,6 @@ export const PALETTES: Palette[] = [
   { name: "런던 · 돌과 버스", en: "London · stone and bus", bg: "#0e0d0d", ground: "#2c2a29", live: "#e6dfd0", buy: "#c8402f", mark: "#3d7fd6", water: "#7e939f", ink: "#d9d3c7", blue: "#2a5a9e" },
   // Daejeon: the 한밭 (the big field it is named after) and the science town's blue, a warm orange for what is picked
   { name: "대전 · 한밭과 과학", en: "Daejeon · field and science", bg: "#0c0f12", ground: "#283036", live: "#dfe3c8", buy: "#3fa9d6", mark: "#f2873a", water: "#6c9cb4", ink: "#d5dbdc", blue: "#2f6f96" },
+  // Paris: the zinc of its roofs and the gilding of its domes, métro red for what is picked
+  { name: "파리 · 아연 지붕과 금박", en: "Paris · zinc roofs and gilding", bg: "#0e0f12", ground: "#2b2d33", live: "#a9bccb", buy: "#d9a93a", mark: "#e2574c", water: "#6d8fa8", ink: "#d8d8dc", blue: "#3b5f8a" },
 ];

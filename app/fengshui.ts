@@ -38,7 +38,8 @@ const smooth = (x: number, a: number, b: number) => {
 const angleDiff = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
 
 // waterBelow: flat ground lower than this (metres) is a big river or the sea. Seoul: the Han at about 5 m.
-export function computeScores(t: Terrain, waterBelow = 9): Scores {
+// river: cells known to be a river (Paris: the Seine from OpenStreetMap, riverCells in terrain.ts), 1 = water.
+export function computeScores(t: Terrain, waterBelow = 9, river?: Uint8Array): Scores {
   const { cols, rows, cellMeters: cs, height: h } = t;
   const n = cols * rows;
   const at = (c: number, r: number) =>
@@ -77,7 +78,7 @@ export function computeScores(t: Terrain, waterBelow = 9): Scores {
   const streamCells = (3_000_000 / (cs * cs)) | 0; // catchment of ~3 km² makes a stream
   const isWater = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
-    if (flow[i] > streamCells || (h[i] < waterBelow && slopeDeg[i] < 1.2)) isWater[i] = 1;
+    if (flow[i] > streamCells || (h[i] < waterBelow && slopeDeg[i] < 1.2) || river?.[i]) isWater[i] = 1;
   }
 
   // Distance to the nearest water (metres), two-pass chamfer.

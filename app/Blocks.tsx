@@ -224,7 +224,7 @@ export function Blocks({ terrain, isWater, cellArea, areas, model, money, spread
       add(hl, 0, 0);
       if (hb > 0.01) add(hb, hl + GAP, 1);
     }
-    const [live, buy] = parts.map((list) => mergeGeometries(list) ?? new THREE.BufferGeometry());
+    const [live, buy] = parts.map((list) => (list.length ? mergeGeometries(list) : null) ?? new THREE.BufferGeometry()); // none yet: an empty mesh
     parts.flat().forEach((g) => g.dispose());
     const lines = new THREE.BufferGeometry();
     lines.setAttribute("position", new THREE.BufferAttribute(new Float32Array(outline), 3));
